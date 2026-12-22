@@ -7,10 +7,12 @@ use std::sync::{Arc, Weak};
 use std::time::{Duration, SystemTime};
 
 use oly_domain::ApiError;
+use oly_secrets::Redactor;
 use oly_store::repo::Page;
 use oly_store::repo::audit::{self, NewAuditRow};
 pub use oly_store::repo::audit::{AuditFilter, AuditRow, Integrity};
-use serde_json::json;
+use rusqlite::Connection;
+use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
 use crate::{Core, iso, store_err};
@@ -44,10 +46,46 @@ pub(crate) fn owner(
     }
 }
 
+/// The only way the core writes a record: the chain's key comes with the
+/// redactor, so nothing reaches the log in clear (A-21).
+#[derive(Clone)]
+pub(crate) struct AuditLog {
+    key: Zeroizing<[u8; 32]>,
+    redactor: Redactor,
+}
+
+impl AuditLog {
+    pub(crate) fn append(&self, conn: &Connection, row: &NewAuditRow) -> rusqlite::Result<()> {
+        let mut row = row.clone();
+        row.resource = self.redactor.redact(&row.resource);
+        row.reason = row.reason.map(|r| self.redactor.redact(&r));
+        if let Some(d) = &mut row.detail {
+            redact_value(&self.redactor, d);
+        }
+        audit::append(conn, &self.key, &row).map(|_| ())
+    }
+}
+
+/// Every text inside `v`; the keys are ours.
+fn redact_value(redactor: &Redactor, v: &mut Value) {
+    match v {
+        Value::String(s) => *s = redactor.redact(s),
+        Value::Array(a) => a.iter_mut().for_each(|v| redact_value(redactor, v)),
+        Value::Object(o) => o.values_mut().for_each(|v| redact_value(redactor, v)),
+        _ => {}
+    }
+}
+
 impl Core {
-    /// The chain's key; with the vault locked there is no audit, so no action
-    /// (`vault_locked`, plan §7).
-    pub(crate) fn audit_key(&self) -> Result<Zeroizing<[u8; 32]>, ApiError> {
+    /// With the vault locked there is no audit, so no action (`vault_locked`, plan §7).
+    pub(crate) fn audit_log(&self) -> Result<AuditLog, ApiError> {
+        Ok(AuditLog {
+            key: self.audit_key()?,
+            redactor: self.redactor.clone(),
+        })
+    }
+
+    fn audit_key(&self) -> Result<Zeroizing<[u8; 32]>, ApiError> {
         let keys = self.vault.keys()?;
         Ok(oly_secrets::audit_key(&keys.master))
     }

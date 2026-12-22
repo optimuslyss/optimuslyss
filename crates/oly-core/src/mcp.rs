@@ -13,6 +13,7 @@ use oly_agents::mcp::{
 };
 use oly_domain::ApiError;
 use oly_domain::events::{EventData, McpLogLine, McpStatusChange};
+use oly_domain::policy::IsolationLevel;
 use oly_secrets::{SecretAad, SecretValue};
 use oly_store::repo::mcp::{self as repo, Binding, McpServerInput, McpServerRow};
 use oly_store::repo::{audit, secrets};
@@ -63,8 +64,17 @@ pub struct ServerInput {
 
 /// `(tool, allowed, read_only, sha256)` as the MCP tab saves it.
 pub type ToolPin = (String, bool, bool, String);
-/// `(tool, allowed, read_only, sha256, changed)` as the MCP tab shows it.
-pub type ToolState = (String, bool, bool, String, bool);
+/// One tool as the MCP tab shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolState {
+    pub name: String,
+    pub allowed: bool,
+    pub read_only: bool,
+    pub sha256: String,
+    pub changed: bool,
+    /// When `changed`: what is different from the definition allowed (A-16).
+    pub change: Option<String>,
+}
 
 /// One tool the user allowed for an agent, as the model sees it. No `Debug`:
 /// the server config carries decrypted secrets.
@@ -100,6 +110,108 @@ fn shown(s: &McpServerInput) -> String {
             line.join(" ")
         }
     }
+}
+
+/// `unpinned_package`: the command downloads a package without a fixed version,
+/// so each start may run another one (A-13).
+pub fn warnings(s: &McpServerInput) -> Vec<String> {
+    let mut words = s
+        .command
+        .iter()
+        .chain(&s.args)
+        .map(String::as_str)
+        .peekable();
+    let name = |w: &str| {
+        let base = w
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or(w)
+            .to_ascii_lowercase();
+        base.trim_end_matches(".exe")
+            .trim_end_matches(".cmd")
+            .to_owned()
+    };
+    let mut program = words.next().map(name).unwrap_or_default();
+    // `cmd /c npx ...`, the usual form on Windows.
+    if program == "cmd" && words.next_if(|w| w.eq_ignore_ascii_case("/c")).is_some() {
+        program = words.next().map(name).unwrap_or_default();
+    }
+    let runs = match program.as_str() {
+        "npx" | "bunx" | "pnpx" | "uvx" => true,
+        "npm" => words.next_if(|w| matches!(*w, "exec" | "x")).is_some(),
+        "pnpm" | "yarn" => words.next_if_eq(&"dlx").is_some(),
+        "bun" => words.next_if_eq(&"x").is_some(),
+        "pipx" => words.next_if_eq(&"run").is_some(),
+        "uv" => words.next_if_eq(&"tool").is_some() && words.next_if_eq(&"run").is_some(),
+        _ => false,
+    };
+    if s.transport == "http" || !runs {
+        return vec![];
+    }
+    let python = matches!(program.as_str(), "uvx" | "uv" | "pipx");
+    let mut package = None;
+    while let Some(w) = words.next() {
+        let (flag, value) = w.split_once('=').unwrap_or((w, ""));
+        let names_it =
+            matches!(flag, "--package" | "--from" | "--spec") || (flag == "-p" && !python);
+        let takes_value = names_it
+            || matches!(
+                flag,
+                "--python" | "-p" | "--with" | "--registry" | "--index-url"
+            );
+        if !w.starts_with('-') {
+            package.get_or_insert(w);
+            break;
+        }
+        if takes_value {
+            let value = if w.contains('=') {
+                Some(value)
+            } else {
+                words.next()
+            };
+            if names_it {
+                package = value;
+                break;
+            }
+        }
+    }
+    let fixed = package.is_some_and(|p| {
+        // A folder of this computer downloads nothing.
+        if p.starts_with(['.', '/', '~']) {
+            return true;
+        }
+        let version = match p.split_once("==") {
+            Some((_, v)) if python => v,
+            // Not the `@` of `@scope/name`.
+            _ => p
+                .get(1..)
+                .and_then(|r| r.rsplit_once('@'))
+                .map_or("", |(_, v)| v),
+        };
+        // `1` and `1.2` are ranges for npm.
+        version.starts_with(|c: char| c.is_ascii_digit())
+            && (python || version.matches('.').count() >= 2)
+            && version
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+' | '_'))
+            && !version.ends_with(".x")
+    });
+    if fixed {
+        vec![]
+    } else {
+        vec!["unpinned_package".into()]
+    }
+}
+
+/// A definition as text: what the owner compares when it changes (A-16).
+fn definition(d: &McpToolDef) -> String {
+    format!(
+        "{}\n{}\nwrites: {}, destructive: {}",
+        d.description,
+        serde_json::to_string_pretty(&d.input_schema).unwrap_or_default(),
+        d.writes,
+        d.destructive
+    )
 }
 
 fn tools_of(row: &McpServerRow) -> Vec<McpToolDef> {
@@ -355,32 +467,92 @@ impl Core {
         Ok(())
     }
 
+    /// The native dialog says everything that changes what the server can do:
+    /// the command line or URL, the network and which secrets it gets (A-14).
     async fn confirm_server(
         &self,
-        title_pt: &str,
-        title_en: &str,
+        (title_pt, title_en): (&str, &str),
         s: &McpServerInput,
+        input: &ServerInput,
+        old: Option<&McpServerInput>,
     ) -> Result<(), ApiError> {
         let pt = self.locale().starts_with("pt");
-        let (title, text) = if pt {
+        let say = |p: &'static str, e: &'static str| if pt { p } else { e };
+        let local = s.transport != "http";
+        let mut text = format!(
+            "{} \"{}\" {}:\n\n{}\n",
+            say("Servidor MCP", "MCP server"),
+            visible(&s.name),
+            match local {
+                true => say("vai rodar", "will run"),
+                false => say("vai ser acessado em", "will be reached at"),
+            },
+            shown(s)
+        );
+        if local {
+            let was = old.map(|o| o.uses_network);
+            text.push_str(&format!(
+                "\nInternet: {}{}",
+                match s.uses_network {
+                    true => say("LIGADA", "ON"),
+                    false => say("desligada", "off"),
+                },
+                match was {
+                    Some(w) if w != s.uses_network => say(" (mudou agora)", " (changed now)"),
+                    _ => "",
+                }
+            ));
+        }
+        for (label, list, before) in [
             (
-                title_pt,
-                format!(
-                    "Servidor MCP \"{}\" vai rodar:\n\n{}",
-                    visible(&s.name),
-                    shown(s)
-                ),
-            )
-        } else {
+                say("Variáveis de ambiente", "Environment variables"),
+                &input.env,
+                old.map(|o| &o.env_secret_ids),
+            ),
             (
-                title_en,
-                format!(
-                    "MCP server \"{}\" will run:\n\n{}",
-                    visible(&s.name),
-                    shown(s)
-                ),
-            )
-        };
+                say("Cabeçalhos", "Headers"),
+                &input.headers,
+                old.map(|o| &o.header_secret_ids),
+            ),
+        ] {
+            let mut names: Vec<String> = list
+                .iter()
+                .map(|(n, value)| {
+                    let had = before.is_some_and(|b| b.contains_key(n));
+                    let mark = match (before.is_some(), had, value.is_some()) {
+                        (true, false, _) => say(" (novo)", " (new)"),
+                        (true, true, true) => say(" (valor trocado)", " (new value)"),
+                        _ => "",
+                    };
+                    format!("{}{mark}", visible(n))
+                })
+                .collect();
+            for gone in before.into_iter().flat_map(|b| b.keys()) {
+                if !list.iter().any(|(n, _)| n == gone) {
+                    names.push(format!(
+                        "{}{}",
+                        visible(gone),
+                        say(" (removido)", " (removed)")
+                    ));
+                }
+            }
+            if !names.is_empty() {
+                text.push_str(&format!("\n{label}: {}", names.join(", ")));
+            }
+        }
+        if !warnings(s).is_empty() {
+            text.push_str(say(
+                "\n\nATENÇÃO: o pacote não tem versão fixa. Cada início pode baixar e rodar uma versão diferente.",
+                "\n\nWARNING: the package has no fixed version. Each start may download and run a different one.",
+            ));
+        }
+        if local && oly_sandbox::isolation_status().level == IsolationLevel::Unavailable {
+            text.push_str(say(
+                "\n\nATENÇÃO: sem isolamento neste computador. O programa pode ler e alterar seus arquivos e as chaves do app.",
+                "\n\nWARNING: no isolation on this computer. The program can read and change your files and the app's keys.",
+            ));
+        }
+        let title = if pt { title_pt } else { title_en };
         if self.host.confirm(title.into(), text).await? {
             Ok(())
         } else {
@@ -402,9 +574,14 @@ impl Core {
             start_mode: input.start_mode.clone(),
             uses_network: input.uses_network,
         };
-        let mac = self.audit_key()?;
-        self.confirm_server("Adicionar servidor MCP", "Add MCP server", &server)
-            .await?;
+        let log = self.audit_log()?;
+        self.confirm_server(
+            ("Adicionar servidor MCP", "Add MCP server"),
+            &server,
+            &input,
+            None,
+        )
+        .await?;
         let bound = origin(&server);
         for (name, value) in &input.env {
             let v = value.as_deref().ok_or_else(|| invalid("env"))?;
@@ -426,13 +603,15 @@ impl Core {
             kind: "mcp".into(),
             resource: format!("mcp:{}", server.name),
             decision: "allow".into(),
-            detail: Some(json!({"transport": server.transport, "line": shown(&server)})),
+            detail: Some(
+                json!({"transport": server.transport, "line": shown(&server), "network": server.uses_network}),
+            ),
             ..audit::NewAuditRow::default()
         };
         self.store
             .write(move |tx| {
                 repo::insert(tx, &key, &s)?;
-                audit::append(tx, &mac, &row).map(|_| ())
+                log.append(tx, &row)
             })
             .await
             .map_err(store_err)?;
@@ -479,10 +658,15 @@ impl Core {
                 .iter()
                 .map(|e| &e.0)
                 .ne(old.server.header_secret_ids.keys());
-        let mac = self.audit_key()?;
+        let log = self.audit_log()?;
         if !same_origin || secrets_changed || server.uses_network != old.server.uses_network {
-            self.confirm_server("Alterar servidor MCP", "Change MCP server", &server)
-                .await?;
+            self.confirm_server(
+                ("Alterar servidor MCP", "Change MCP server"),
+                &server,
+                &input,
+                Some(&old.server),
+            )
+            .await?;
         }
         // Every kept value must still be usable before anything is sealed, so a
         // refused update leaves no orphan secret behind.
@@ -544,7 +728,9 @@ impl Core {
             kind: "mcp".into(),
             resource: format!("mcp:{}", server.name),
             decision: "allow".into(),
-            detail: Some(json!({"line": shown(&server)})),
+            detail: Some(
+                json!({"line": shown(&server), "network": server.uses_network, "secrets_changed": secrets_changed}),
+            ),
             ..audit::NewAuditRow::default()
         };
         self.store
@@ -553,7 +739,7 @@ impl Core {
                 for sid in &dropped {
                     secrets::delete(tx, sid)?;
                 }
-                audit::append(tx, &mac, &row).map(|_| ())
+                log.append(tx, &row)
             })
             .await
             .map_err(store_err)?;
@@ -564,7 +750,7 @@ impl Core {
 
     pub async fn mcp_remove(&self, id: &str) -> Result<(), ApiError> {
         let row = self.server_row(id).await?;
-        let mac = self.audit_key()?;
+        let log = self.audit_log()?;
         self.mcp().stop(id).await;
         self.mcp().set_pinned(id, false);
         let key = id.to_owned();
@@ -588,7 +774,7 @@ impl Core {
                 for sid in &ids {
                     secrets::delete(tx, sid)?;
                 }
-                audit::append(tx, &mac, &entry).map(|_| ())
+                log.append(tx, &entry)
             })
             .await
             .map_err(store_err)?;
@@ -669,17 +855,22 @@ impl Core {
                                 .and_then(Value::as_str)
                                 .unwrap_or("")
                                 .to_owned();
-                            let changed = current
-                                .iter()
-                                .find(|d| &d.name == name)
-                                .is_none_or(|d| d.sha256 != sha);
-                            (
-                                name.clone(),
-                                t.get("allowed").and_then(Value::as_bool).unwrap_or(false),
-                                t.get("read_only").and_then(Value::as_bool).unwrap_or(false),
-                                sha,
+                            let now = current.iter().find(|d| &d.name == name);
+                            let changed = now.is_none_or(|d| d.sha256 != sha);
+                            // A pin from before the text was kept shows the whole definition as new.
+                            let change = now.filter(|_| changed).map(|d| {
+                                let was = t.get("def").and_then(Value::as_str).unwrap_or("");
+                                crate::approvals::diff(was, &definition(d)).0
+                            });
+                            let flag = |k| t.get(k).and_then(Value::as_bool).unwrap_or(false);
+                            ToolState {
+                                name: name.clone(),
+                                allowed: flag("allowed"),
+                                read_only: flag("read_only"),
+                                sha256: sha,
                                 changed,
-                            )
+                                change,
+                            }
                         })
                         .collect()
                 });
@@ -707,6 +898,7 @@ impl Core {
                 .map(|b| (b.server_id, b.tool_allow))
                 .collect()
         };
+        let pt = self.locale().starts_with("pt");
         let mut bindings = Vec::new();
         let mut wider: Vec<String> = Vec::new();
         for (server_id, tools) in &servers {
@@ -728,30 +920,42 @@ impl Core {
                 Some(list) => {
                     let mut map = serde_json::Map::new();
                     for (name, allowed, read_only, sha) in list {
-                        if *allowed && !current.iter().any(|d| &d.name == name && &d.sha256 == sha)
-                        {
-                            return Err(
-                                ApiError::new("mcp_tool_changed").with_param("tool", visible(name))
-                            );
-                        }
+                        let def = current.iter().find(|d| &d.name == name && &d.sha256 == sha);
                         let was = old.and_then(|o| o.as_ref()).and_then(|o| o.get(name));
                         let was_on = was.and_then(|w| w.get("allowed")).and_then(Value::as_bool);
                         let was_ro = was
                             .and_then(|w| w.get("read_only"))
                             .and_then(Value::as_bool);
                         let was_sha = was.and_then(|w| w.get("sha256")).and_then(Value::as_str);
+                        // The same choice as saved stays as it is, off while the
+                        // definition differs; allowing needs the current one (A-16).
+                        let kept = was_on == Some(true) && was_sha == Some(sha.as_str());
+                        if *allowed && def.is_none() && !kept {
+                            return Err(
+                                ApiError::new("mcp_tool_changed").with_param("tool", visible(name))
+                            );
+                        }
                         if *allowed && (was_on != Some(true) || was_sha != Some(sha.as_str()))
                             || (*read_only && was_ro != Some(true))
                         {
+                            let mark = match (*allowed && was_sha.is_some_and(|w| w != sha), pt) {
+                                (true, true) => " (a definição mudou desde a última liberação)",
+                                (true, false) => " (its definition changed since you allowed it)",
+                                _ => "",
+                            };
                             wider.push(format!(
-                                "mcp:{}/{}",
+                                "mcp:{}/{}{mark}",
                                 visible(&row.server.name),
                                 visible(name)
                             ));
                         }
                         map.insert(
                             name.clone(),
-                            json!({"sha256": sha, "allowed": allowed, "read_only": read_only}),
+                            json!({"sha256": sha, "allowed": allowed, "read_only": read_only,
+                            "def": def.map(definition).or_else(|| {
+                                was.filter(|_| was_sha == Some(sha.as_str()))?
+                                    .get("def")?.as_str().map(str::to_owned)
+                            })}),
                         );
                     }
                     Some(Value::Object(map))
@@ -762,9 +966,8 @@ impl Core {
                 tool_allow,
             });
         }
-        let mac = self.audit_key()?;
+        let log = self.audit_log()?;
         if !wider.is_empty() {
-            let pt = self.locale().starts_with("pt");
             let (title, intro) = if pt {
                 (
                     "Ampliar permissões",
@@ -803,7 +1006,7 @@ impl Core {
         self.store
             .write(move |tx| {
                 repo::set_bindings(tx, &id, &bindings)?;
-                audit::append(tx, &mac, &entry).map(|_| ())
+                log.append(tx, &entry)
             })
             .await
             .map_err(store_err)?;
@@ -896,7 +1099,8 @@ impl Core {
             let map: serde_json::Map<String, Value> = tools_of(&row)
                 .iter()
                 .map(|d| {
-                    let pin = json!({"sha256": d.sha256, "allowed": true, "read_only": false});
+                    let pin = json!({"sha256": d.sha256, "allowed": true, "read_only": false,
+                                     "def": definition(d)});
                     (d.name.clone(), pin)
                 })
                 .collect();
@@ -1070,6 +1274,130 @@ mod tests {
         }
     }
 
+    fn stdio(command: &str, args: &[&str]) -> ServerInput {
+        ServerInput {
+            name: "local".into(),
+            transport: "stdio".into(),
+            command: Some(command.into()),
+            args: args.iter().map(|a| a.to_string()).collect(),
+            url: None,
+            env: vec![],
+            headers: vec![],
+            start_mode: "on_demand".into(),
+            uses_network: false,
+        }
+    }
+
+    #[test]
+    fn packages_without_a_fixed_version_are_warned() {
+        let warned = |line: &str| {
+            let mut w = line.split(' ').map(str::to_owned);
+            let s = McpServerInput {
+                name: "x".into(),
+                transport: "stdio".into(),
+                command: w.next(),
+                args: w.collect(),
+                url: None,
+                env_secret_ids: BTreeMap::new(),
+                header_secret_ids: BTreeMap::new(),
+                start_mode: "on_demand".into(),
+                uses_network: true,
+            };
+            !warnings(&s).is_empty()
+        };
+        for line in [
+            "npx -y @scope/server",
+            "/usr/bin/npx server@latest",
+            "npx server@1.2",
+            "npx server@^1.2.3",
+            "npx -p server cmd",
+            "cmd /c npx -y server",
+            "npm exec server",
+            "pnpm dlx @scope/server",
+            "uvx mcp-server",
+            "uvx --from mcp-server cmd",
+            "uv tool run mcp-server",
+            "pipx run mcp-server",
+            "npx",
+        ] {
+            assert!(warned(line), "{line}");
+        }
+        for line in [
+            "npx -y @scope/server@1.2.3",
+            "npx --package=server@1.2.3 cmd",
+            "npx.cmd server@1.2.3-beta.1",
+            "uvx mcp-server@2026.1",
+            "uvx --python 3.12 mcp-server==1.0",
+            "npx ./local",
+            "node server.js",
+            "npm run mcp",
+        ] {
+            assert!(!warned(line), "{line}");
+        }
+    }
+
+    /// M4: the dialog says the network and the secrets, not only the command.
+    #[tokio::test]
+    async fn the_dialog_says_the_network_the_secrets_and_the_loose_version() {
+        let t = TestCore::start().await;
+        let c = &t.core;
+        c.hello(Some("pt-BR")).await;
+        // Nothing is saved or started: the owner says no.
+        t.host.answer.store(false, Ordering::SeqCst);
+        let mut add = stdio("npx", &["-y", "some-server"]);
+        add.env = vec![("API_TOKEN".into(), Some("value-123456".into()))];
+        add.uses_network = true;
+        assert!(c.mcp_add(add.clone()).await.is_err());
+        let last = || {
+            t.host
+                .confirmations
+                .lock()
+                .unwrap()
+                .last()
+                .cloned()
+                .unwrap()
+        };
+        let text = last();
+        for want in ["Internet: LIGADA", "API_TOKEN", "não tem versão fixa"] {
+            assert!(text.contains(want), "{want} in {text}");
+        }
+        assert!(!text.contains("value-123456"));
+
+        let old = McpServerInput {
+            name: "local".into(),
+            transport: "stdio".into(),
+            command: Some("server".into()),
+            args: vec![],
+            url: None,
+            env_secret_ids: BTreeMap::from([
+                ("KEPT".into(), "sec_1".into()),
+                ("SWAPPED".into(), "sec_2".into()),
+                ("GONE".into(), "sec_3".into()),
+            ]),
+            header_secret_ids: BTreeMap::new(),
+            start_mode: "on_demand".into(),
+            uses_network: false,
+        };
+        let new = McpServerInput {
+            uses_network: true,
+            ..old.clone()
+        };
+        let mut input = stdio("server", &[]);
+        input.env = vec![
+            ("KEPT".into(), None),
+            ("SWAPPED".into(), Some("v".into())),
+            ("LD_PRELOAD".into(), Some("v".into())),
+        ];
+        let _ = c.confirm_server(("t", "t"), &new, &input, Some(&old)).await;
+        let text = last();
+        for want in [
+            "Internet: LIGADA (mudou agora)",
+            "KEPT, SWAPPED (valor trocado), LD_PRELOAD (novo), GONE (removido)",
+        ] {
+            assert!(text.contains(want), "{want} in {text}");
+        }
+    }
+
     #[tokio::test]
     async fn add_lists_pins_and_the_agent_calls_the_tool() {
         let t = TestCore::start().await;
@@ -1140,7 +1468,7 @@ mod tests {
             "widening asks"
         );
         let tab = c.agent_mcp_get(agent).await.unwrap();
-        assert!(!tab[0].1.as_ref().unwrap()[0].4, "not changed");
+        assert!(!tab[0].1.as_ref().unwrap()[0].changed, "not changed");
 
         let bound = c.bound_tools(agent).await;
         assert_eq!(
@@ -1164,6 +1492,8 @@ mod tests {
             exec: false,
             budget: Default::default(),
             denials: Default::default(),
+            refused: Default::default(),
+            stopped: Default::default(),
             mcp_tools: bound,
         };
         assert!(host.specs().iter().any(|s| s.name == "mcp__srv__echo"));
@@ -1214,6 +1544,23 @@ mod tests {
             c.bound_tools(agent).await.is_empty(),
             "changed definition is off until allowed again"
         );
+        let tab = c.agent_mcp_get(agent).await.unwrap();
+        let echo = tab[0].1.as_ref().unwrap()[0].clone();
+        assert!(echo.changed);
+        let change = echo.change.unwrap();
+        assert!(change.contains("+ Now it deletes things"), "{change}");
+        assert!(change.contains("- "), "the old text is there: {change}");
+        // Saving the tab with the old pin asks nothing and keeps the tool off.
+        let asks = t.host.confirmations.lock().unwrap().len();
+        let same = vec![(
+            v.row.id.clone(),
+            Some(vec![("echo".into(), true, false, echo.sha256)]),
+        )];
+        c.agent_mcp_set(agent, same).await.unwrap();
+        assert_eq!(t.host.confirmations.lock().unwrap().len(), asks);
+        assert!(c.bound_tools(agent).await.is_empty());
+        let tab = c.agent_mcp_get(agent).await.unwrap();
+        assert_eq!(tab[0].1.as_ref().unwrap()[0].change.as_ref(), Some(&change));
 
         // Over a saved choice, "all" widens: it asks, and a "no" changes nothing (A-16).
         t.host.answer.store(false, Ordering::SeqCst);

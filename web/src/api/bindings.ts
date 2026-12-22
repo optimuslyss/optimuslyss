@@ -185,6 +185,11 @@ export type AgentMcpTool = {
 	 *  sees the change and allows it again.
 	 */
 	changed: boolean,
+	/**
+	 *  When `changed` and still listed: the lines of the definition that differ
+	 *  from the one allowed (`- ` out, `+ ` in). Untrusted text; show as plain text.
+	 */
+	change: string | null,
 	/**  Pinned definition hash (`McpTool.sha256` of the allowed version). */
 	sha256: string,
 };
@@ -196,7 +201,8 @@ export type AgentMcpToolInput = {
 	/**
 	 *  `McpTool.sha256` of the definition the user saw when allowing it. The
 	 *  core pins it; if the current definition differs, `mcp_tool_changed` and
-	 *  nothing changes. Later a different definition turns the tool off until
+	 *  nothing changes; the pinned hash of a tool already allowed keeps that
+	 *  choice as it is. Later a different definition turns the tool off until
 	 *  it is allowed again (A-16).
 	 */
 	sha256: string,
@@ -245,6 +251,11 @@ export type Approval = {
 	 *  Redacted; control, bidi and invisible characters escaped (A-11).
 	 */
 	resources: string[],
+	/**
+	 *  Each action in full, in the order of `resources`. Empty once decided:
+	 *  the content is kept only while it waits.
+	 */
+	items?: ApprovalItem[],
 	/**  Folder where a command runs, or the folder holding `resources`. */
 	folder: string | null,
 	/**
@@ -282,6 +293,31 @@ export type ApprovalDecideParams = {
  *  dialog (D-11); `always` also saves a rule in the agent's permissions.
  */
 export type ApprovalDecision = "once" | "always" | "deny";
+
+/**
+ *  One action as the owner must read it before approving (A-11). Built by the
+ *  core; stored secrets hidden, control and invisible characters escaped.
+ */
+export type ApprovalItem = {
+	kind: ApprovalItemKind,
+	/**  The same text as in `Approval::resources`. */
+	resource: string,
+	/**  Where a command runs. */
+	folder: string | null,
+	/**  The command gets the network, whether or not that is why it asks. */
+	network: boolean,
+	/**  The lines that change (`- ` out, `+ ` in), or the arguments of an MCP tool. */
+	content: string | null,
+	/**  Bytes of the change left out of `content`: say so, always. */
+	hidden_bytes: number,
+};
+
+/**  What one action of a card does. */
+export type ApprovalItemKind = "create" | 
+/**  The whole file is written again. */
+"replace" | 
+/**  One passage of the file. */
+"edit" | "delete" | "run" | "mcp";
 
 export type ApprovalList = {
 	/**  Oldest first. */

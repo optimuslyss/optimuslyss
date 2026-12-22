@@ -259,6 +259,9 @@ pub struct AgentMcpTool {
     /// Its definition changed since it was allowed (A-16): off until the user
     /// sees the change and allows it again.
     pub changed: bool,
+    /// When `changed` and still listed: the lines of the definition that differ
+    /// from the one allowed (`- ` out, `+ ` in). Untrusted text; show as plain text.
+    pub change: Option<String>,
     /// Pinned definition hash (`McpTool.sha256` of the allowed version).
     pub sha256: String,
 }
@@ -284,7 +287,8 @@ pub struct AgentMcpToolInput {
     pub read_only: bool,
     /// `McpTool.sha256` of the definition the user saw when allowing it. The
     /// core pins it; if the current definition differs, `mcp_tool_changed` and
-    /// nothing changes. Later a different definition turns the tool off until
+    /// nothing changes; the pinned hash of a tool already allowed keeps that
+    /// choice as it is. Later a different definition turns the tool off until
     /// it is allowed again (A-16).
     pub sha256: String,
 }
@@ -451,12 +455,13 @@ pub async fn agent_mcp_get(ctx: &CallContext, p: AgentRef) -> Result<AgentMcp, A
                 server_id,
                 tools: tools.map(|list| {
                     list.into_iter()
-                        .map(|(name, allowed, read_only, sha256, changed)| AgentMcpTool {
-                            name,
-                            allowed,
-                            read_only,
-                            changed,
-                            sha256,
+                        .map(|t| AgentMcpTool {
+                            name: t.name,
+                            allowed: t.allowed,
+                            read_only: t.read_only,
+                            changed: t.changed,
+                            change: t.change,
+                            sha256: t.sha256,
                         })
                         .collect()
                 }),

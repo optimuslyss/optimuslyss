@@ -67,7 +67,7 @@ pub(crate) fn visible(s: &str) -> String {
     for c in s.chars() {
         let hidden = c.is_control()
             || matches!(c,
-                '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}'
+                '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{2064}'
                 | '\u{2066}'..='\u{2069}' | '\u{FEFF}' | '\u{00AD}' | '\u{034F}' | '\u{061C}'
                 | '\u{115F}' | '\u{1160}' | '\u{17B4}' | '\u{17B5}' | '\u{180E}' | '\u{3164}'
                 | '\u{FFA0}' | '\u{E0000}'..='\u{E007F}');
@@ -333,7 +333,7 @@ impl Core {
         let pt = self.locale().starts_with("pt");
         let always_asks = exec_always_asks(&oly_sandbox::isolation_status());
         let wider = widened(&old, &new, pt, always_asks);
-        let mac = self.audit_key()?;
+        let log = self.audit_log()?;
         if !wider.is_empty() {
             let agent = self.agent_get(id).await?;
             let (title, intro) = if pt {
@@ -383,7 +383,7 @@ impl Core {
                 if let Some(action) = action {
                     let row =
                         crate::audit::owner(Some(&key), action, "permissions", &key, Some(detail));
-                    oly_store::repo::audit::append(tx, &mac, &row)?;
+                    log.append(tx, &row)?;
                 }
                 Ok(())
             })

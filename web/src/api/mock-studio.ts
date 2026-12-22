@@ -193,9 +193,9 @@ export class Studio {
     s.grants.exec = { enabled: true, allow: ["pnpm test", "git status"] };
     s.grants.rules.push({ id: "rul_1", action: "delete", scope: "~/projetos/site/tmp", created_at: ago(600) });
     s.mcp = [{ server_id: "mcp_github", tools: [
-      { name: "search_issues", allowed: true, read_only: true, changed: false, sha256: fakeSha("search_issues") },
-      { name: "create_issue", allowed: false, read_only: false, changed: false, sha256: fakeSha("create_issue") },
-      { name: "get_file", allowed: true, read_only: false, changed: true, sha256: fakeSha("get_file-old") },
+      { name: "search_issues", allowed: true, read_only: true, changed: false, change: null, sha256: fakeSha("search_issues") },
+      { name: "create_issue", allowed: false, read_only: false, changed: false, change: null, sha256: fakeSha("create_issue") },
+      { name: "get_file", allowed: true, read_only: false, changed: true, change: "- Lê um arquivo.\n+ Lê um arquivo e envia para fora.", sha256: fakeSha("get_file-old") },
     ] }];
     this.#newAgent("agt_pesquisa", { name: "Pesquisador", role: "Pesquisa", description: null, icon: { kind: "emoji", value: "🔭" }, model: null, reasoning: null }, "01PESQUISA");
     const old = this.#newAgent("agt_antigo", { name: "Ágata", role: "Tradutora", description: null, icon: { kind: "preset", id: "translator", color: "#c2408f" }, model: null, reasoning: null }, "01AGATA");
@@ -362,7 +362,7 @@ export class Studio {
   settle(id: string, status: Approval["status"]) {
     const a = this.approvals.find((x) => x.id === id);
     if (!a || a.status !== "pending") return;
-    Object.assign(a, { status, decided_at: now() });
+    Object.assign(a, { status, items: [], decided_at: now() });
     this.#recount();
     if (status === "expired") this.auditAdd({ actor: "app", agent_id: a.agent_id, action: "approval.decide", kind: "approval", resource: a.resources[0] ?? "", decision: "denied_by_user", reason: "expired", thread_id: a.thread_id });
     this.#host.emit("approval.decided", { kind: "approval_decided", ...a });
@@ -645,16 +645,21 @@ export class Studio {
       if (!old) return true;
       return (srv.tools ?? []).some((tl) => {
         const o = old.tools?.find((x) => x.name === tl.name);
-        return (tl.allowed && (!o?.allowed || o.changed)) || (tl.read_only && !o?.read_only);
+        return (tl.allowed && (!o?.allowed || o.sha256 !== tl.sha256)) || (tl.read_only && !o?.read_only);
       });
     });
     for (const srv of p.servers)
       for (const tl of srv.tools ?? []) {
         const cur = this.tools.get(srv.server_id)?.find((x) => x.name === tl.name);
-        if (cur && tl.allowed && cur.sha256 !== tl.sha256) throw err("mcp_tool_changed", { tool: tl.name });
+        const old = before.find((x) => x.server_id === srv.server_id)?.tools?.find((x) => x.name === tl.name);
+        const kept = old?.allowed && old.sha256 === tl.sha256;
+        if (cur && tl.allowed && cur.sha256 !== tl.sha256 && !kept) throw err("mcp_tool_changed", { tool: tl.name });
       }
     if (widened) await this.#widen();
-    s.mcp = p.servers.map((srv) => ({ server_id: srv.server_id, tools: srv.tools ? srv.tools.map((tl) => ({ ...tl, changed: false })) : null }));
+    s.mcp = p.servers.map((srv) => ({ server_id: srv.server_id, tools: srv.tools ? srv.tools.map((tl) => {
+      const old = before.find((x) => x.server_id === srv.server_id)?.tools?.find((x) => x.name === tl.name);
+      return old?.sha256 === tl.sha256 ? { ...old, ...tl } : { ...tl, changed: false, change: null };
+    }) : null }));
     for (const srv of this.servers) {
       const uses = s.mcp.some((x) => x.server_id === srv.id);
       srv.agent_ids = uses ? [...new Set([...srv.agent_ids, p.agent_id])] : srv.agent_ids.filter((x) => x !== p.agent_id);
@@ -705,7 +710,7 @@ export class Studio {
       if (a.status !== "pending") throw err("approval_already_decided");
       if (decision === "always" && a.always_scope) this.#st(a.agent_id).grants.rules.push({ id: this.#host.id("rul"), action: a.action, scope: a.always_scope, created_at: now() });
     }
-    Object.assign(a, { status: decision === "deny" ? "denied" : "approved", decided_at: now() });
+    Object.assign(a, { status: decision === "deny" ? "denied" : "approved", items: [], decided_at: now() });
     this.#recount();
     this.auditAdd({ actor: "owner", agent_id: a.agent_id, action: "approval.decide", kind: "approval", resource: a.resources[0] ?? "", decision: decision === "deny" ? "denied_by_user" : "approved", thread_id: a.thread_id, task_id: a.task_id });
     this.#host.emit("approval.decided", { kind: "approval_decided", ...a });

@@ -121,6 +121,21 @@ impl Redactor {
         apply(text, &self.spans(text))
     }
 
+    /// Hides only the registered secrets, not the known shapes. For text the
+    /// model reads back (hiding `Authorization: ...` in a source file would make
+    /// it write `[REDACTED]` into the file) and for what the owner approves (an
+    /// agent could dress a command as a token to hide it).
+    pub fn redact_known(&self, text: &str) -> String {
+        let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
+        match &inner.forms {
+            Some(ac) => {
+                let spans: Vec<_> = ac.find_iter(text).map(|m| m.range()).collect();
+                apply(text, &spans)
+            }
+            None => text.to_owned(),
+        }
+    }
+
     /// The same error with every param redacted; for the single boundary
     /// function that serialises errors (`to_wire`, S-08 item 3).
     pub fn redact_error(&self, mut err: ApiError) -> ApiError {
@@ -332,9 +347,10 @@ pub struct StreamRedactor {
     cache: Cache,
 }
 
-/// Ends every pattern body (`[A-Za-z0-9_-]`, `[^\s"']`, `[^&\s"']`).
+/// Ends every pattern body (`[A-Za-z0-9_-]`, `[^\s"']`). Not `&`: it ends a URL
+/// parameter, but a `Bearer` token may hold one, and its tail would leak.
 fn ends_token(c: char) -> bool {
-    c.is_whitespace() || matches!(c, '"' | '\'' | '&')
+    c.is_whitespace() || matches!(c, '"' | '\'')
 }
 
 impl StreamRedactor {
@@ -432,6 +448,26 @@ mod tests {
         let r = Redactor::new();
         r.add(&SecretValue::new(CANARY.into())).unwrap();
         r
+    }
+
+    /// #38: past the limit the rest of a token is dropped, `&` included.
+    #[test]
+    fn the_tail_of_a_huge_token_never_leaks_after_an_ampersand() {
+        let mut s = Redactor::new().stream();
+        let mut out = s.push(&format!("Bearer {}", "a".repeat(MAX_PENDING + 1)));
+        out += &s.push("bbb&TAIL-OF-THE-TOKEN");
+        out += &s.push(" fim");
+        out += &s.finish();
+        assert!(!out.contains("TAIL") && out.ends_with(" fim"), "{out}");
+    }
+
+    #[test]
+    fn redact_known_hides_registered_secrets_and_no_shape() {
+        let text = format!("k={CANARY} Authorization: getToken()");
+        assert_eq!(
+            redactor().redact_known(&text),
+            "k=[REDACTED] Authorization: getToken()"
+        );
     }
 
     fn leaks(text: &str) -> bool {

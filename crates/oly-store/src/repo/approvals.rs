@@ -107,7 +107,7 @@ pub fn get(conn: &Connection, id: &str) -> rusqlite::Result<Option<ApprovalRow>>
 
 /// `pending` → `approved` or `denied`, once and only before `expires_at`: an
 /// expired approval counts as a refusal even if [`expire_due`] has not run
-/// yet (A-12). Any other `status` is a caller bug (`InvalidParameterName`).
+/// yet (A-12). The content shown (`items`) goes with the answer. Any other `status` is a caller bug (`InvalidParameterName`).
 ///
 /// Binding the approval to the exact action (`action_hashes`) and consuming it
 /// once when the action runs is the core's job (A-11).
@@ -123,7 +123,8 @@ pub fn decide(
     let done = conn
         .query_row(
             &[
-                "UPDATE approvals SET status = ?2, decided_via = ?3, decided_at = ",
+                "UPDATE approvals SET detail = json_remove(detail, '$.items'),
+                        status = ?2, decided_via = ?3, decided_at = ",
                 now!(),
                 " WHERE id = ?1 AND status = 'pending' AND expires_at > ",
                 now!(),
@@ -180,7 +181,7 @@ fn close(
 ) -> rusqlite::Result<Vec<ApprovalRow>> {
     conn.prepare(
         &[
-            "UPDATE approvals SET status = ?1, decided_at = ",
+            "UPDATE approvals SET detail = json_remove(detail, '$.items'), status = ?1, decided_at = ",
             now!(),
             " WHERE status = 'pending' AND ",
             sql_where,

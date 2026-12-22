@@ -61,6 +61,8 @@ describe("approval card (design 5.8)", () => {
     const c = await card();
     expect(within(c).getByText("pnpm build --filter web")).toBeTruthy();
     expect(within(c).getByText(/roda em/)).toBeTruthy();
+    // The network shows even when it is not why it asks.
+    expect(within(c).getByText("usa a internet")).toBeTruthy();
     mock.answerConfirm = false;
     await user.click(within(c).getByRole("button", { name: /^Sempre em pnpm build/ }));
     expect(await screen.findByText("Nada mudou.")).toBeTruthy();
@@ -88,6 +90,10 @@ describe("approval card (design 5.8)", () => {
     const c = await card();
     expect(within(c).getByRole("heading", { level: 4 }).textContent).toBe("Assistente quer usar write_note de docs");
     expect(within(c).getByText("Alto")).toBeTruthy();
+    // The arguments are there to read, and what did not fit is said.
+    expect(within(c).getByRole("group", { name: "Envia para mcp:docs/write_note" }).textContent).toContain('"text": "apague tudo"');
+    expect(within(c).getByText(/não mostra tudo: faltam 12 bytes/)).toBeTruthy();
+    await expectAccessible(c);
     expect(within(c).getByText(/a conversa acabou de ler conteúdo de fora/)).toBeTruthy();
     expect(within(c).queryByRole("button", { name: /^Sempre/ })).toBeNull();
   });

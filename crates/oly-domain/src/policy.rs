@@ -98,6 +98,37 @@ pub enum RiskReason {
     Protected,
 }
 
+/// What one action of a card does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum ApprovalItemKind {
+    Create,
+    /// The whole file is written again.
+    Replace,
+    /// One passage of the file.
+    Edit,
+    Delete,
+    Run,
+    Mcp,
+}
+
+/// One action as the owner must read it before approving (A-11). Built by the
+/// core; stored secrets hidden, control and invisible characters escaped.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct ApprovalItem {
+    pub kind: ApprovalItemKind,
+    /// The same text as in `Approval::resources`.
+    pub resource: String,
+    /// Where a command runs.
+    pub folder: Option<String>,
+    /// The command gets the network, whether or not that is why it asks.
+    pub network: bool,
+    /// The lines that change (`- ` out, `+ ` in), or the arguments of an MCP tool.
+    pub content: Option<String>,
+    /// Bytes of the change left out of `content`: say so, always.
+    pub hidden_bytes: u32,
+}
+
 /// A pending or decided approval; also the payload of `approval.requested` and
 /// `approval.decided`. The core binds it to the hash of the exact action, uses
 /// it once and checks the policy again when the action runs (A-11).
@@ -112,6 +143,10 @@ pub struct Approval {
     /// (A-12): canonical paths, the whole command line, or `mcp:<server>/<tool>`.
     /// Redacted; control, bidi and invisible characters escaped (A-11).
     pub resources: Vec<String>,
+    /// Each action in full, in the order of `resources`. Empty once decided:
+    /// the content is kept only while it waits.
+    #[serde(default)]
+    pub items: Vec<ApprovalItem>,
     /// Folder where a command runs, or the folder holding `resources`.
     pub folder: Option<String>,
     /// What the agent said it wants this for. Untrusted: shown in quotes, never

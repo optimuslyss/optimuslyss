@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { Agent, AgentMcp, AgentMcpServerInput, McpServer, McpToolList } from "../../api/bindings";
+import type { Agent, AgentMcp, AgentMcpServerInput, AgentMcpToolInput, McpServer, McpToolList } from "../../api/bindings";
 import { asApiError, useCore, useCoreEvent } from "../../core/core";
 import { errorText, useT } from "../../i18n";
 import { navigate } from "../../lib/router";
@@ -89,12 +89,12 @@ export function AgentMcpTab({ agent, announce }: { agent: Agent; announce: (s: s
       </div>
     );
 
-  /** The whole tab as `agent.mcp_set` takes it, with the definition hash the user saw (A-16). */
+  /**
+   * The whole tab as `agent.mcp_set` takes it, each tool with its pinned hash: saving another
+   * choice never accepts a definition that changed (A-16).
+   */
   const inputs = (): AgentMcpServerInput[] =>
-    mine.servers.map((s) => ({
-      server_id: s.server_id,
-      tools: s.tools ? s.tools.map((tl) => ({ name: tl.name, allowed: tl.allowed, read_only: tl.read_only, sha256: tools[s.server_id]?.tools.find((x) => x.name === tl.name)?.sha256 ?? tl.sha256 })) : null,
-    }));
+    mine.servers.map((s) => ({ server_id: s.server_id, tools: s.tools ? s.tools.map((tl) => ({ name: tl.name, allowed: tl.allowed, read_only: tl.read_only, sha256: tl.sha256 })) : null }));
 
   const toggle = (server: McpServer, on: boolean) => {
     const listed = tools[server.id]?.tools ?? [];
@@ -102,10 +102,20 @@ export function AgentMcpTab({ agent, announce }: { agent: Agent; announce: (s: s
     void save(on ? [...rest, { server_id: server.id, tools: listed.length ? listed.map((tl) => ({ name: tl.name, allowed: true, read_only: false, sha256: tl.sha256 })) : null }] : rest);
   };
 
-  const setTool = (serverId: string, name: string, patch: { allowed?: boolean; read_only?: boolean }) =>
-    void save(inputs().map((s) => (s.server_id !== serverId ? s : { ...s, tools: (s.tools ?? []).map((tl) => (tl.name === name ? { ...tl, ...patch } : tl)) })));
+  const mapTools = (serverId: string, f: (tl: AgentMcpToolInput) => AgentMcpToolInput) =>
+    void save(inputs().map((s) => (s.server_id !== serverId ? s : { ...s, tools: s.tools && s.tools.map(f) })));
 
-  const setAll = (serverId: string, allowed: boolean) => void save(inputs().map((s) => (s.server_id !== serverId ? s : { ...s, tools: (s.tools ?? []).map((tl) => ({ ...tl, allowed })) })));
+  /** Allowing a tool pins the definition on the screen: the listed one. */
+  const setTool = (serverId: string, name: string, patch: { allowed?: boolean; read_only?: boolean }) => {
+    const sha256 = patch.allowed ? tools[serverId]?.tools.find((x) => x.name === name)?.sha256 : undefined;
+    mapTools(serverId, (tl) => (tl.name === name ? { ...tl, ...patch, ...(sha256 && { sha256 }) } : tl));
+  };
+
+  /** "All" leaves out what changed: each of those is allowed on its own, after reading the change. */
+  const setAll = (serverId: string, allowed: boolean) => {
+    const changed = new Set(mine.servers.find((s) => s.server_id === serverId)?.tools?.filter((tl) => tl.changed).map((tl) => tl.name));
+    mapTools(serverId, (tl) => (allowed && changed.has(tl.name) ? tl : { ...tl, allowed }));
+  };
 
   return (
     <div inert={confirming || undefined} className="flex flex-col gap-4">
@@ -173,6 +183,18 @@ export function AgentMcpTab({ agent, announce }: { agent: Agent; announce: (s: s
                               </label>
                               {def?.writes && <span className="text-xs text-muted">⚠ {t("mcp.agent.writesHint")}</span>}
                               {tl.changed && <span className="text-xs text-warning">{t("mcp.agent.changed")}</span>}
+                              {/* Untrusted text from the server: whole and plain, since it is what the user allows (A-16). */}
+                              {tl.change ? (
+                                <pre tabIndex={0} role="group" aria-label={t("mcp.agent.change", { tool: tl.name })} className="max-h-60 w-full overflow-auto whitespace-pre-wrap rounded-sm bg-sunken px-2 py-1 font-mono text-xs [overflow-wrap:anywhere]">
+                                  {tl.change}
+                                </pre>
+                              ) : (
+                                def?.description && (
+                                  <p role="note" aria-label={t("mcp.agent.description", { tool: tl.name })} className="w-full whitespace-pre-wrap text-xs text-muted [overflow-wrap:anywhere]">
+                                    {def.description}
+                                  </p>
+                                )
+                              )}
                             </li>
                           );
                         })}

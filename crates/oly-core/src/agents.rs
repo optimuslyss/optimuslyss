@@ -476,7 +476,7 @@ impl Core {
         archived: bool,
     ) -> Result<AgentView, ApiError> {
         let key = id.to_owned();
-        let mac = self.audit_key()?;
+        let log = self.audit_log()?;
         let r = self
             .store
             .write(move |tx| {
@@ -488,7 +488,7 @@ impl Core {
                         "agent.unarchive"
                     };
                     let row = crate::audit::owner(Some(&key), action, "agent", &a.name, None);
-                    oly_store::repo::audit::append(tx, &mac, &row)?;
+                    log.append(tx, &row)?;
                 }
                 Ok(r)
             })
@@ -598,7 +598,7 @@ impl Core {
         if sha256_hex(now.as_bytes()) != base_sha256 {
             return Err(ApiError::new("instructions_conflict"));
         }
-        let mac = self.audit_key()?;
+        let log = self.audit_log()?;
         write_atomic(&path, text.as_bytes()).map_err(io_err)?;
         let sha = sha256_hex(text.as_bytes());
         let key = id.to_owned();
@@ -615,7 +615,7 @@ impl Core {
                     &resource,
                     Some(detail),
                 );
-                oly_store::repo::audit::append(tx, &mac, &row).map(|_| ())
+                log.append(tx, &row)
             })
             .await
             .map_err(store_err)?;

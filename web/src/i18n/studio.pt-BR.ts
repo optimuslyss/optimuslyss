@@ -347,6 +347,8 @@ export const studioPt = {
   "mcp.agent.readOnlyLabel": "{{tool}} só lê",
   "mcp.agent.readOnlyHint": "Marque “só lê” nas ferramentas que apenas consultam. Depois de a conversa ler conteúdo de fora, as outras pedem confirmação.",
   "mcp.agent.changed": "mudou desde que foi liberada: confira e libere de novo",
+  "mcp.agent.change": "O que mudou em {{tool}}",
+  "mcp.agent.description": "Descrição de {{tool}}, escrita pelo servidor",
   "mcp.agent.writesHint": "o servidor diz que escreve",
   "mcp.agent.toolsUnknown": "Inicie o servidor uma vez para escolher ferramentas. Até lá, todas ficam liberadas.",
   "mcp.agent.remoteTaint": "Conteúdo deste servidor vem de fora: depois de usá-lo numa conversa, ações de risco pedem confirmação.",

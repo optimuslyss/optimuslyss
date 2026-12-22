@@ -49,6 +49,7 @@ struct Host {
     output: ToolOutput,
     batches: Mutex<Vec<(Vec<String>, bool)>>,
     cancel_on_call: Option<CancellationToken>,
+    stop: Option<&'static str>,
 }
 
 impl ToolHost for Host {
@@ -71,6 +72,9 @@ impl ToolHost for Host {
         let out = vec![self.output.clone(); calls.len()];
         Box::pin(async move { out })
     }
+    fn stopped(&self) -> Option<&'static str> {
+        self.stop
+    }
 }
 
 fn host(output: ToolOutput) -> Host {
@@ -78,6 +82,7 @@ fn host(output: ToolOutput) -> Host {
         output,
         batches: Mutex::new(vec![]),
         cancel_on_call: None,
+        stop: None,
     }
 }
 
@@ -250,6 +255,23 @@ async fn cancel_during_the_tools_ends_after_answering() {
     assert!(cancelled);
     // No second model turn after the cancel.
     assert_eq!(m.seen.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_brake_of_the_host_ends_the_task_after_the_round() {
+    let m = model(vec![vec![
+        Ok(ProviderEvent::ToolCall(call(
+            "c1",
+            Ok(serde_json::json!({})),
+        ))),
+        finish(FinishReason::ToolUse),
+    ]]);
+    let mut h = host(file_output("x", false));
+    h.stop = Some("policy_abuse");
+    let (out, _) = go(&m, &h, &CancellationToken::new()).await;
+    assert_eq!(out.end, AgentEnd::Stopped("policy_abuse"));
+    assert_eq!(out.rounds[0].results.len(), 1, "the call is answered");
+    assert_eq!(m.seen.lock().unwrap().len(), 1, "no second model turn");
 }
 
 #[tokio::test]

@@ -419,7 +419,8 @@ sequenceDiagram
 - **Negar:** vem da webview sem diálogo (falhar fechado); o mesmo pedido negado não volta no mesmo turno (o núcleo responde "negado" ao modelo sem perguntar; C-14).
 - **"Sempre":** diálogo nativo com o escopo; aprovado, grava a `approval_rule` e audita `grants.widen`. Não é oferecido quando o risco é alto por contaminação nem no Windows para comandos (D-7).
 - **Agrupamento:** pedidos da mesma ação na mesma rodada (`call_batch`) entram no mesmo cartão (`resources`), e `approvals.action_hashes` guarda o *hash* de cada ação; aprovar roda exatamente essas, uma vez; o turno espera todos os cartões.
-- **Freios:** 10 pendentes na tarefa ou 30 em 10 minutos → a tarefa vai para `paused` (A-12); 20 recusas de política → `policy_abuse`.
+- **Freios:** mais de 10 pedidos numa rodada → nenhum cartão aparece e o modelo recebe `too_many_requests` (pode pedir menos por vez); 30 cartões em 10 minutos → a tarefa termina com `approval_limit`; 20 recusas de política → termina com `policy_abuse` (A-12, A-01). Não há estado `paused`: a próxima mensagem do dono continua a conversa.
+- **O que o dono lê:** `Approval.items` traz cada ação inteira (tipo, linhas que mudam, argumentos do MCP, pasta e rede do comando), montada pelo núcleo, até 64 KiB por ação. O diálogo nativo mostra até 30 linhas e diz quantas faltam. Só as chaves guardadas são escondidas ali, não os formatos conhecidos: um agente poderia disfarçar um comando de token. O conteúdo sai do banco quando o pedido é respondido.
 - **Servidor (até o M7):** `once`/`always` → `confirmation_unavailable`; só negar funciona.
 
 ## 6. MCP

@@ -9,7 +9,7 @@ async function openAdd(user: ReturnType<typeof renderApp>["user"]) {
 }
 
 describe("MCP servers (design 5.11)", () => {
-  it("detail: status, config with secrets by name only, agents, tools as plain text cut at 200, log; axe", async () => {
+  it("detail: status, config with secrets by name only, agents, tools as plain text in full, log; axe", async () => {
     renderApp({ route: "/mcp/mcp_github" });
     await ready();
     expect(await screen.findByRole("heading", { level: 1, name: "github" })).toBeTruthy();
@@ -18,8 +18,7 @@ describe("MCP servers (design 5.11)", () => {
     expect(screen.getByText(/O pacote não tem versão fixa/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Revisora" })).toBeTruthy();
     const desc = await screen.findByText(/^\*\*Lê\*\* um arquivo <b>do repositório<\/b>/);
-    expect(desc.textContent?.endsWith("…")).toBe(true);
-    expect([...(desc.textContent ?? "")].length).toBe(201);
+    expect(desc.textContent?.endsWith("x".repeat(260))).toBe(true);
     expect(screen.getByText("⚠ escreve")).toBeTruthy();
     const log = screen.getByRole("log", { name: "Log de github" });
     expect(log.getAttribute("aria-live")).toBe("off");

@@ -422,15 +422,13 @@ impl Core {
         };
         let (out, status, error) = match outcome {
             Ok(out) => {
-                let end = match &out.end {
-                    AgentEnd::Turn(t) => t.clone(),
-                    AgentEnd::ToolRoundsExceeded => TurnEnd::Done,
+                let (end, brake) = match &out.end {
+                    AgentEnd::Turn(t) => (t.clone(), None),
+                    AgentEnd::ToolRoundsExceeded => (TurnEnd::Done, Some("tool_rounds_exceeded")),
+                    AgentEnd::Stopped(code) => (TurnEnd::Done, Some(*code)),
                 };
                 let (status, error) = match &end {
-                    _ if out.end == AgentEnd::ToolRoundsExceeded => (
-                        TaskStatus::Failed,
-                        Some(ApiError::new("tool_rounds_exceeded")),
-                    ),
+                    _ if brake.is_some() => (TaskStatus::Failed, brake.map(ApiError::new)),
                     TurnEnd::Done => (TaskStatus::Done, None),
                     TurnEnd::Cancelled => (TaskStatus::Cancelled, None),
                     TurnEnd::ContentBlocked => {
@@ -567,6 +565,8 @@ impl Core {
             exec: agent.exec_enabled,
             budget: std::sync::Mutex::default(),
             denials: std::sync::atomic::AtomicU32::new(0),
+            refused: Default::default(),
+            stopped: Default::default(),
             mcp_tools: self.bound_tools(&agent.id).await,
         };
         let req = TurnRequest {

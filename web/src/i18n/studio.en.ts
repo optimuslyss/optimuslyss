@@ -345,6 +345,8 @@ export const studioEn: Record<StudioKey, string> = {
   "mcp.agent.readOnlyLabel": "{{tool}} only reads",
   "mcp.agent.readOnlyHint": "Mark “read-only” on tools that only look things up. After the chat reads outside content, the others ask for confirmation.",
   "mcp.agent.changed": "changed since it was allowed: check it and allow it again",
+  "mcp.agent.change": "What changed in {{tool}}",
+  "mcp.agent.description": "Description of {{tool}}, written by the server",
   "mcp.agent.writesHint": "the server says it writes",
   "mcp.agent.toolsUnknown": "Start the server once to choose tools. Until then, all of them are allowed.",
   "mcp.agent.remoteTaint": "Content from this server comes from outside: after it is used in a chat, risky actions ask for confirmation.",
