@@ -509,6 +509,7 @@ impl Core {
                 .into_iter()
                 .collect();
             self.cancel_turns_of(&threads);
+            self.mcp().stop_agent(id, |_| false).await;
         }
         Ok(self.view(row))
     }

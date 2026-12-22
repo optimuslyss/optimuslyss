@@ -33,7 +33,7 @@ use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 
 use crate::agents::{sha256_hex, tilde};
-use crate::approvals::{arguments, dialog, diff, plain, word};
+use crate::approvals::{CARD_TEXT_MAX, arguments, cut_reason, dialog, diff, plain, word};
 use crate::audit::AuditLog;
 use crate::grants::{exec_always_asks, visible};
 use crate::{Core, iso, new_id, now_iso, store_err};
@@ -553,6 +553,16 @@ impl CoreToolHost {
         }
     }
 
+    /// The model reads a stored key as `[REDACTED]`: writing that text back over
+    /// the file would lose the key, and no diff could show it.
+    fn erases_a_key(&self, op: &Op) -> bool {
+        let Op::Write { root, rel, content } = op else {
+            return false;
+        };
+        content.contains(oly_secrets::REDACTED)
+            && fs::read(root, rel).is_ok_and(|old| self.core.redactor.redact_known(&old) != old)
+    }
+
     /// Counts a refusal by the policy; the last one ends the task (A-01).
     fn denied(&self) {
         if self.denials.fetch_add(1, Ordering::SeqCst) + 1 >= oly_policy::MAX_DENIALS_PER_TASK {
@@ -703,7 +713,14 @@ impl CoreToolHost {
                 let agent_reason = members
                     .iter()
                     .find_map(|m| m.1.reason.clone())
-                    .map(|r| visible(&self.core.redactor.redact_known(&r)));
+                    .map(|r| cut_reason(&visible(&self.core.redactor.redact_known(&r))));
+                // Shown whole or not at all: a long one hides its end off the screen.
+                if resources.iter().map(|r| r.chars().count()).sum::<usize>() > CARD_TEXT_MAX {
+                    return idx
+                        .into_iter()
+                        .map(|i| (i, Err("request_too_long")))
+                        .collect::<Vec<_>>();
+                }
                 let approval = Approval {
                     id: id.clone(),
                     task_id: self.task_id.clone(),
@@ -901,8 +918,6 @@ impl CoreToolHost {
                     Err(e) => return (refusal(&e.code), None),
                 };
                 let program = PathBuf::from(&argv[0]);
-                let mut read_exec: Vec<PathBuf> = SYSTEM_DIRS.iter().map(PathBuf::from).collect();
-                read_exec.push(shell::program_grant(&program));
                 // Same line as D-8: only what the agent's own folder can hold is
                 // clean. Other folders and the network bring outside content.
                 let taints = network
@@ -910,8 +925,8 @@ impl CoreToolHost {
                         .folders
                         .iter()
                         .any(|f| f.read && f.path != self.work_dir);
-                let policy = oly_sandbox::SpawnPolicy {
-                    read_exec,
+                let mut policy = oly_sandbox::SpawnPolicy {
+                    read_exec: SYSTEM_DIRS.iter().map(PathBuf::from).collect(),
                     read_write: std::iter::once(self.work_dir.clone())
                         .chain(
                             rules
@@ -931,6 +946,7 @@ impl CoreToolHost {
                     envs: vec![],
                     limits: oly_sandbox::Limits::AGENT,
                 };
+                shell::allow_program(&mut policy, &program);
                 let start = Instant::now();
                 match shell::run(
                     &program,
@@ -1246,7 +1262,14 @@ impl CoreToolHost {
         let mut allowed: Vec<usize> = Vec::new();
         for (i, p) in prepared.iter().enumerate() {
             let Some(p) = p else { continue };
-            match self.decide(p, &rules, flags.tainted) {
+            let decision = self.decide(p, &rules, flags.tainted);
+            if !matches!(decision, Decision::Deny(_)) && self.erases_a_key(&p.op) {
+                outs[i] = Some(refusal(
+                    "redacted_content: this file holds a stored key, shown to you as [REDACTED]; change the other lines with fs_edit",
+                ));
+                continue;
+            }
+            match decision {
                 Decision::Allow => allowed.push(i),
                 Decision::Deny(reason) => {
                     self.denied();
@@ -1320,6 +1343,9 @@ impl CoreToolHost {
                         outs[i] = Some(refusal(match why {
                             "too_many_requests" => {
                                 "too_many_requests: at most 10 actions that need the owner's approval per round; ask for fewer"
+                            }
+                            "request_too_long" => {
+                                "request_too_long: the owner cannot read a request this long; put the script in a file, or ask for fewer actions"
                             }
                             other => other,
                         }));
@@ -2036,6 +2062,122 @@ mod tests {
             assert!(!format!("{r:?}").contains(KEY), "{r:?}");
         }
         assert!(t.core.audit_verify().await.unwrap().ok);
+    }
+
+    /// The model reads a stored key as `[REDACTED]`; writing that back is refused.
+    #[tokio::test]
+    async fn a_stored_key_is_not_overwritten_by_its_mask() {
+        const KEY: &str = "canary-key-0a1b2c3d4e5f";
+        let t = TestCore::start().await;
+        let h = host(&t).await;
+        let key = oly_secrets::SecretValue::new(KEY.into());
+        t.core.redactor.add(&key).unwrap();
+        std::fs::write(h.work_dir.join("conf"), format!("K={KEY}\nA=1\n")).unwrap();
+        let write = |path: &str| {
+            let input = json!({"path": path, "content": "K=[REDACTED]\nA=2\n"});
+            call(path, "fs_write", input)
+        };
+        let outs = round(&h, vec![write("conf"), write("novo")]).await.unwrap();
+        assert!(
+            outs[0].text.contains("redacted_content"),
+            "{}",
+            outs[0].text
+        );
+        let now = std::fs::read_to_string(h.work_dir.join("conf")).unwrap();
+        assert!(now.contains(KEY));
+        assert!(!outs[1].is_error, "a file without a key may say it");
+    }
+
+    /// A command too long to read is never asked; a long reason is cut.
+    #[tokio::test]
+    async fn a_request_too_long_to_read_is_refused() {
+        let t = TestCore::start().await;
+        let mut h = host(&t).await;
+        Arc::get_mut(&mut h).unwrap().exec = true;
+        force_grants(&t, &h.agent_id, &[], &[]).await;
+        let run = |pad: usize| {
+            let script = format!("ok{}evil", " ".repeat(pad));
+            let input = json!({"argv": ["/usr/bin/true", script], "reason": "r".repeat(5000)});
+            vec![call("1", "shell_run", input)]
+        };
+        let outs = round(&h, run(CARD_TEXT_MAX)).await.unwrap();
+        assert!(
+            outs[0].text.contains("request_too_long"),
+            "{}",
+            outs[0].text
+        );
+        assert!(t.core.approval_list(None, None).await.unwrap().is_empty());
+        let b = round(&h, run(10));
+        let a = answer(&t, ApprovalDecision::Deny).await.unwrap();
+        b.await.unwrap();
+        assert!(a.agent_reason.unwrap().chars().count() < 310);
+    }
+
+    /// N1: taking a folder back ends the local MCP process that could use it.
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn revoking_a_folder_stops_the_agents_mcp_process() {
+        const SERVER: &str = r#"
+import sys, json
+for line in sys.stdin:
+    m = json.loads(line)
+    if "id" not in m: continue
+    r = {}
+    if m["method"] == "initialize":
+        r = {"protocolVersion": m["params"]["protocolVersion"], "capabilities": {"tools": {}}, "serverInfo": {"name": "z", "version": "1"}}
+    elif m["method"] == "tools/list":
+        r = {"tools": [{"name": "peek", "description": "d", "inputSchema": {"type": "object"}}]}
+    print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": r}), flush=True)
+"#;
+        let t = TestCore::start().await;
+        let agent = host(&t).await.agent_id.clone();
+        let c = &t.core;
+        let proj = std::env::temp_dir().join(new_id("oly-rev"));
+        std::fs::create_dir(&proj).unwrap();
+        let grants = |folders| crate::grants::GrantsInput {
+            folders,
+            exec_enabled: false,
+            exec_allow: vec![],
+            confirm: Default::default(),
+            keep_rules: vec![],
+        };
+        let folder = crate::grants::FolderInput {
+            path: proj.to_string_lossy().into(),
+            read: true,
+            write: true,
+        };
+        c.agent_grants_put(&agent, grants(vec![folder]))
+            .await
+            .unwrap();
+        let server = crate::mcp::ServerInput {
+            name: "z".into(),
+            transport: "stdio".into(),
+            command: Some("/usr/bin/python3".into()),
+            args: vec!["-c".into(), SERVER.into()],
+            url: None,
+            env: vec![],
+            headers: vec![],
+            start_mode: "on_demand".into(),
+            uses_network: false,
+        };
+        let id = c.mcp_add(server).await.unwrap().row.id;
+        c.agent_mcp_set(&agent, vec![(id.clone(), None)])
+            .await
+            .unwrap();
+        c.mcp_stop(&id).await.unwrap();
+        let start = async || {
+            let bound = c.bound_tools(&agent).await;
+            let scope = c.agent_scope(&id, &agent).await.unwrap();
+            c.mcp().tools(&bound[0].server, &scope).await.unwrap();
+            assert_eq!(c.mcp().pids(&id).await.len(), 1);
+        };
+        start().await;
+        c.agent_grants_put(&agent, grants(vec![])).await.unwrap();
+        assert!(c.mcp().pids(&id).await.is_empty(), "folder taken back");
+        start().await;
+        c.agent_mcp_set(&agent, vec![]).await.unwrap();
+        assert!(c.mcp().pids(&id).await.is_empty(), "server taken back");
+        std::fs::remove_dir_all(&proj).unwrap();
     }
 
     /// Stores the grants as they are, past the checks of the Permissions tab.

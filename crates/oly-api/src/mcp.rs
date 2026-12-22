@@ -291,8 +291,8 @@ pub async fn mcp_tools(ctx: &CallContext, p: McpServerRef) -> Result<McpToolList
         tools: tools
             .into_iter()
             .map(|t| McpTool {
+                description: oly_core::mcp::description_shown(&t),
                 name: t.name,
-                description: t.description,
                 writes: t.writes,
                 destructive: t.destructive,
                 sha256: t.sha256,

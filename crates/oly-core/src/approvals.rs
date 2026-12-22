@@ -15,6 +15,23 @@ const REMOVED_MAX: usize = 16 * 1024;
 const DIALOG_LINES: usize = 30;
 const DIALOG_LINE_CHARS: usize = 160;
 
+/// Commands and paths of one card, together: about 30 lines of the dialog.
+pub(crate) const CARD_TEXT_MAX: usize = 3000;
+/// The agent's reason is a sentence, not a page that pushes the action away.
+const REASON_MAX: usize = 300;
+
+pub(crate) fn cut_reason(s: &str) -> String {
+    match s.char_indices().nth(REASON_MAX) {
+        Some((at, _)) => format!("{} […]", &s[..at]),
+        None => s.to_owned(),
+    }
+}
+
+/// Text of several lines as shown.
+pub(crate) fn lines(s: &str) -> String {
+    s.split('\n').map(line).collect::<Vec<_>>().join("\n")
+}
+
 /// One line as shown: nothing invisible, tabs as spaces.
 fn line(s: &str) -> String {
     visible(&s.replace('\t', "    "))
@@ -305,6 +322,11 @@ mod tests {
         assert!(text.contains("NÃO MOSTRADO AQUI: 17"), "{text}");
         assert!(text.contains("Risco: Alto (a conversa leu"), "{text}");
         assert!(text.lines().count() < 45, "{text}");
+    }
+
+    #[test]
+    fn several_lines_keep_their_breaks_and_show_what_is_hidden() {
+        assert_eq!(lines("a\n\tb\u{200B}"), "a\n    b⟨U+200B⟩");
     }
 
     #[test]

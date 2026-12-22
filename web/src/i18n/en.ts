@@ -500,6 +500,7 @@ export const en: Record<MessageKey, string> = {
   "audit.reason.policy_abuse": "too many refusals in the same task",
   "audit.reason.approval_limit": "too many approval requests in a short time",
   "audit.reason.too_many_requests": "too many approval requests at once",
+  "audit.reason.request_too_long": "request too long for you to read",
   "audit.reason.cancelled": "the answer was stopped",
   "audit.reason.not_regular_file": "not a regular file",
   "audit.reason.file_too_large": "file too large",

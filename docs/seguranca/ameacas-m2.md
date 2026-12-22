@@ -271,7 +271,7 @@ O QA (`argus-qualidade`) e o revisor (`sage-revisao`) cobram cada item; os requi
 16. `http_fetch` só para hosts liberados, sem privado/loopback/link-local salvo IP literal liberado, resolvedor contra *rebinding*, redirecionamento rechecado e limites (A-10).
 17. Aprovar só pelo diálogo nativo; aprovação ligada ao *hash* da ação, de uso único, com a política checada de novo na execução; texto escapado (A-11).
 18. "Sempre permitir" por prefixo de `argv`, pelo fluxo ★, nunca para interpretadores e trampolins; sem "aprovar todas"; recusa acima de 10 pendentes e fim da tarefa com 30 em 10 minutos; expira em 15 minutos como recusa (A-12).
-19. MCP stdio sob o mesmo sandbox, com as pastas do agente e uma pasta de estado própria, um processo por (agente, servidor), segredo só no ambiente e nunca em `args`, log redigido e em anel (A-13).
+19. MCP stdio sob o mesmo sandbox, com as pastas do agente e uma pasta de estado própria, um processo por (agente, servidor), segredo só no ambiente e nunca em `args`, log redigido e em anel (A-13). O processo termina quando as pastas do agente mudam, quando o servidor sai do agente e quando o agente é arquivado: o sandbox é fixado no início e uma pasta retirada continuaria aberta.
 20. `mcp.add`, `mcp.update` e `agent.mcp_set` (quando amplia) são ★; segredos de MCP ligados à origem na AAD (A-14).
 21. Cliente MCP HTTP com as regras S-10, S-11 e S-13 do M1 (A-15).
 22. *Hash* da definição de cada ferramenta MCP liberada; mudança desliga a ferramenta até nova aprovação; prefixo de nome obrigatório; limites de descrição e esquema; sem `sampling` nem `elicitation`; `roots` só com as pastas liberadas (A-16).

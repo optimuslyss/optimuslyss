@@ -63,6 +63,40 @@ mod linux {
         }
     }
 
+    /// A-05: a program swapped for a link between its resolution and the start
+    /// does not open what the link points to; unswapped, it runs.
+    #[tokio::test]
+    async fn a_program_swapped_for_a_link_opens_nothing() {
+        let dir = std::fs::canonicalize(scratch("swap")).unwrap();
+        let (proj, secret) = (dir.join("proj"), dir.join("secret"));
+        std::fs::create_dir_all(proj.join("bin")).unwrap();
+        std::fs::create_dir_all(&secret).unwrap();
+        std::fs::write(secret.join("key"), "PRIVATE").unwrap();
+        let (file, bin) = (proj.join("run"), proj.join("bin/run"));
+        std::fs::copy("/usr/bin/cat", &file).unwrap();
+        std::fs::copy("/usr/bin/cat", &bin).unwrap();
+        let read = async |allowed: &Path, program: &Path, what: &Path| {
+            let mut p = policy(&proj);
+            allow_program(&mut p, allowed);
+            let args = argv(&[&what.to_string_lossy()]);
+            let (min, cancel) = (oly_sandbox::Level::Unavailable, CancellationToken::new());
+            run(program, &args, &proj, &p, min, DEFAULT_TIMEOUT, &cancel)
+                .await
+                .is_ok_and(|r| r.to_model().contains("PRIVATE"))
+        };
+        std::fs::write(proj.join("own"), "PRIVATE").unwrap();
+        assert!(read(&file, &file, &proj.join("own")).await, "it runs");
+        let key = secret.join("key");
+        let cat = Path::new("/usr/bin/cat");
+        std::fs::remove_file(&file).unwrap();
+        std::os::unix::fs::symlink(&key, &file).unwrap();
+        assert!(!read(&file, cat, &key).await, "the file behind the link");
+        std::fs::remove_dir_all(proj.join("bin")).unwrap();
+        std::os::unix::fs::symlink(&secret, proj.join("bin")).unwrap();
+        assert!(!read(&bin, cat, &key).await, "the folder behind the link");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn programs_resolve_through_the_clean_path() {
         let dir = scratch("resolve");

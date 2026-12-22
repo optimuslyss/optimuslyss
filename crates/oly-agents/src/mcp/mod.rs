@@ -240,6 +240,8 @@ struct Session {
     service: RunningService<RoleClient, Handler>,
     /// `None` for a remote server.
     process: Option<Sandboxed>,
+    /// What the process was started with; another set needs another process.
+    folders: Vec<(PathBuf, bool)>,
     stale: Arc<AtomicBool>,
     tools: Option<Vec<McpToolDef>>,
     last_used: Instant,
@@ -372,6 +374,30 @@ impl McpManager {
             .set_state(server_id, McpState::Stopped, None, None);
     }
 
+    /// Stops the agent's processes, but for the servers `keep` names: its folders
+    /// changed or it lost the server. The next use starts them again.
+    pub async fn stop_agent(&self, agent_id: &str, keep: impl Fn(&str) -> bool) {
+        let slots: Vec<_> = {
+            let mut map = lock(&self.inner.sessions);
+            let keys: Vec<_> = map
+                .keys()
+                .filter(|k| k.1 == agent_id && !keep(&k.0))
+                .cloned()
+                .collect();
+            keys.into_iter()
+                .filter_map(|k| map.remove(&k).map(|s| (k.0, s)))
+                .collect()
+        };
+        for (server_id, slot) in slots {
+            drop(slot.lock().await.take()); // kills the tree
+            let last = !lock(&self.inner.sessions).keys().any(|k| k.0 == server_id);
+            if last {
+                self.inner
+                    .set_state(&server_id, McpState::Stopped, None, None);
+            }
+        }
+    }
+
     /// "Sempre" (start mode `always`): the server's processes stay up while the
     /// app runs; `false` returns it to the idle stop.
     pub fn set_pinned(&self, server_id: &str, pinned: bool) {
@@ -489,6 +515,14 @@ impl Inner {
         scope: &AgentScope,
     ) -> Result<&'a mut Session, McpError> {
         self.reap_dead(slot, server, scope);
+        // The sandbox is fixed at the start: a folder revoked, narrowed or swapped
+        // since then would stay open in a running process (A-13).
+        if slot
+            .as_ref()
+            .is_some_and(|s| s.process.is_some() && s.folders != scope.folders)
+        {
+            *slot = None;
+        }
         if slot.is_none() && server.is_remote() {
             self.set_state(&server.id, McpState::Checking, None, None);
             match self.start(server, scope).await {
@@ -629,6 +663,7 @@ impl Inner {
         Ok(Session {
             service,
             process,
+            folders: scope.folders.clone(),
             stale,
             tools: None,
             last_used: Instant::now(),
@@ -652,8 +687,6 @@ impl Inner {
             .collect();
         let program = crate::tools::shell::resolve_program(command, &scope.state_dir, &writable)
             .ok_or(McpError::CommandNotFound)?;
-        let mut read_exec = host.system_dirs;
-        read_exec.push(crate::tools::shell::program_grant(&program));
         let mut envs = env.to_vec();
         if !envs.iter().any(|(k, _)| k == "HOME") {
             // Tools that cache under `~` write to the process's own state dir.
@@ -662,8 +695,8 @@ impl Inner {
                 scope.state_dir.to_string_lossy().into_owned(),
             ));
         }
-        let policy = SpawnPolicy {
-            read_exec,
+        let mut policy = SpawnPolicy {
+            read_exec: host.system_dirs,
             read_write: writable,
             read_only: scope
                 .folders
@@ -675,6 +708,7 @@ impl Inner {
             envs,
             limits: Limits::AGENT,
         };
+        crate::tools::shell::allow_program(&mut policy, &program);
         let mut cmd = oly_sandbox::command(&program);
         cmd.args(args)
             .current_dir(&scope.state_dir)

@@ -278,6 +278,34 @@ async fn d10_one_process_per_agent() {
     assert_eq!(m.status("fx").state, McpState::Stopped);
 }
 
+/// A-13: a running process never keeps a folder the agent lost.
+#[tokio::test]
+async fn a_revoked_folder_ends_the_process_that_had_it() {
+    let base = std::fs::canonicalize(dir("revoke")).unwrap();
+    let proj = base.join("proj");
+    std::fs::create_dir_all(&proj).unwrap();
+    let (m, _) = manager(Level::Unavailable, fast());
+    let s = server("fx", &[]);
+    let (wide, narrow) = (
+        scope(&base, "a1", vec![(proj, false)]),
+        scope(&base, "a1", vec![]),
+    );
+    m.tools(&s, &wide).await.unwrap();
+    let first = m.pids("fx").await;
+    m.tools(&s, &wide).await.unwrap();
+    assert_eq!(m.pids("fx").await, first, "same folders, same process");
+    m.tools(&s, &narrow).await.unwrap();
+    let second = m.pids("fx").await;
+    assert!(second.len() == 1 && second != first, "{first:?} {second:?}");
+    m.tools(&s, &scope(&base, "a2", vec![])).await.unwrap();
+    m.stop_agent("a1", |s| s == "fx").await;
+    assert_eq!(m.pids("fx").await.len(), 2, "kept");
+    m.stop_agent("a1", |_| false).await;
+    let left = m.pids("fx").await;
+    assert!(left.len() == 1 && left != second, "only the other agent's");
+    assert_eq!(m.status("fx").state, McpState::Running);
+}
+
 #[tokio::test]
 async fn a14_secrets_stay_out_of_argv_and_the_log() {
     let base = dir("a14");

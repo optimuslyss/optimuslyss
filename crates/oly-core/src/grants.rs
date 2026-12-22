@@ -360,6 +360,13 @@ impl Core {
         }) || old.rules.len() > new.rules.len()
             || old.exec_allow.iter().any(|p| !new.exec_allow.contains(p))
             || (old.exec_enabled && !new.exec_enabled);
+        let access = |g: &GrantsRow| -> Vec<_> {
+            g.folders
+                .iter()
+                .map(|f| (f.path.clone(), f.read, f.write))
+                .collect()
+        };
+        let folders_changed = access(&old) != access(&new);
         let key = id.to_owned();
         let detail = json!({
             "folders": new.folders.iter().map(|f| (&f.path, f.read, f.write)).collect::<Vec<_>>(),
@@ -389,6 +396,9 @@ impl Core {
             })
             .await
             .map_err(store_err)?;
+        if folders_changed {
+            self.mcp().stop_agent(id, |_| false).await;
+        }
         self.agent_grants_get(id).await
     }
 }
