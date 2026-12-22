@@ -1,3 +1,5 @@
+<img src="apps/desktop/icons/icon.svg" alt="" width="96">
+
 # Optimuslyss
 
 Estúdio desktop **open source** (Windows e Linux) para orquestrar agentes de IA e montar automações visuais. Núcleo em Rust, hospedado pelo Tauri v2 no desktop e por um servidor axum na sua própria VPS.

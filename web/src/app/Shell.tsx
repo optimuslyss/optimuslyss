@@ -1,9 +1,10 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
-import { Blocks, Coins, Hexagon, MessagesSquare, PlugZap, Settings, SquareUser, TriangleAlert } from "lucide-react";
+import { Blocks, Coins, MessagesSquare, PlugZap, Settings, SquareUser, TriangleAlert } from "lucide-react";
 import { useCore, useCoreEvent } from "../core/core";
 import { useT, type MessageKey } from "../i18n";
 import { navigate, useRoute, type Route } from "../lib/router";
 import { cn } from "../lib/utils";
+import { Logo } from "../components/logo";
 import { Button } from "../components/ui/button";
 import { Dialog } from "../components/ui/dialog";
 import { Skeleton, useAnnouncer } from "../components/ui/misc";
@@ -203,8 +204,8 @@ function Rail() {
   return (
     <nav aria-label={t("nav.main")} data-region className="flex w-rail shrink-0 flex-col items-center border-r border-border bg-sunken py-2">
       {/* Slot for the instance picker (SRV-02, M7); just the app mark in M1. */}
-      <div aria-hidden className="mb-2 flex h-10 items-center text-primary">
-        <Hexagon className="size-6" />
+      <div aria-hidden className="mb-2 flex h-10 items-center">
+        <Logo className="size-7" />
       </div>
       <ul className="flex flex-col gap-1">{railItems.slice(0, 2).map(item)}</ul>
       <ul className="mt-auto flex flex-col gap-1">{railItems.slice(2).map(item)}</ul>
