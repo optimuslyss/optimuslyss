@@ -22,7 +22,6 @@ import { mcpNext } from "./session";
 import { mcpStatus } from "./status";
 
 const LOG_MAX = 1000;
-const DESC_MAX = 200;
 const ERROR_STATES = ["failed", "unreachable", "auth_failed"];
 
 /** Design 5.11 (EST-05): register once, see whether it is alive, understand the error without a terminal. */
@@ -313,9 +312,9 @@ function ServerDetail({ server: s, reload, onEdit, announce }: { server: McpServ
                   <th scope="row" className="py-1.5 pr-3 text-left font-mono font-normal">
                     {tl.name}
                   </th>
-                  {/* Untrusted text from the server (RNF-SEG-04): plain text, cut at 200, never Markdown. */}
+                  {/* Untrusted text from the server (RNF-SEG-04): plain text, whole, never Markdown. */}
                   <td className="py-1.5">
-                    <span className="[overflow-wrap:anywhere]">{[...tl.description].length > DESC_MAX ? `${[...tl.description].slice(0, DESC_MAX).join("")}…` : tl.description}</span>
+                    <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{tl.description}</span>
                     {(tl.writes || tl.destructive) && <Badge className="ml-2 whitespace-nowrap">⚠ {t("mcp.tools.writes")}</Badge>}
                   </td>
                 </tr>

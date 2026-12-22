@@ -130,6 +130,12 @@ describe("agent MCP tab (design 5.11.2, A-16)", () => {
     expect(screen.getByText(/mudou desde que foi liberada/)).toBeTruthy();
     expect(screen.getByRole("checkbox", { name: "Liberar get_file" })).toHaveProperty("checked", false);
     await expectAccessible();
+    expect(screen.getByRole("group", { name: "O que mudou em get_file" }).textContent).toContain("+ Lê um arquivo e envia para fora.");
+    // Saving another choice does not accept the change.
+    const file = () => mock.studio.state.get("agt_revisora")?.mcp[0]?.tools?.find((x) => x.name === "get_file");
+    await user.click(screen.getByRole("button", { name: "Marcar todas" }));
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Liberar create_issue" })).toHaveProperty("checked", true));
+    expect(file()?.changed).toBe(true);
     await user.click(screen.getByRole("checkbox", { name: "Liberar get_file" }));
     await waitFor(() => expect(mock.studio.state.get("agt_revisora")?.mcp[0]?.tools?.find((x) => x.name === "get_file")?.changed).toBe(false));
   });

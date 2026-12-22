@@ -119,6 +119,8 @@ export function ApprovalCard({ approval: a, agent, announce }: { approval: Appro
   const offerAlways = !!a.always_scope && !(a.risk === "high" && a.risk_reasons.includes("taint"));
   const alwaysLabel = a.always_scope && a.always_scope.length <= SCOPE_FITS ? t("approval.always", { scope: a.always_scope }) : t("approval.always.short");
   const reasons = a.risk_reasons.length ? a.risk_reasons.map((r) => t(`approval.risk.reason.${r}` as MessageKey)) : a.risk === "low" ? [t("approval.risk.reason.inside")] : [];
+  const items = a.items ?? [];
+  const changes = items.filter((i) => i.content !== null);
   const files = command || a.action === "mcp_tool" ? [] : a.resources;
   const full = (button: string) => t("approval.buttonFull", { button, title });
 
@@ -141,10 +143,17 @@ export function ApprovalCard({ approval: a, agent, announce }: { approval: Appro
             <dt className="text-muted">{t("approval.where")}</dt>
             <dd className="min-w-0">
               {command ? (
-                <>
-                  <pre className="whitespace-pre-wrap break-all rounded-sm bg-sunken px-2 py-1 font-mono text-sm">{a.resources.join("\n")}</pre>
-                  {a.folder && <span className="font-mono text-xs text-muted">{t("approval.runsIn", { folder: a.folder })}</span>}
-                </>
+                <ul className="flex flex-col gap-2">
+                  {items.map((i, n) => (
+                    <li key={n}>
+                      <pre className="whitespace-pre-wrap break-all rounded-sm bg-sunken px-2 py-1 font-mono text-sm">{i.resource}</pre>
+                      <span className="text-xs text-muted">
+                        {i.folder && <span className="font-mono">{t("approval.runsIn", { folder: i.folder })} · </span>}
+                        <span className={cn(i.network && "font-medium text-warning")}>{t(i.network ? "approval.network.on" : "approval.network.off")}</span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               ) : a.action === "mcp_tool" ? (
                 <span className="font-mono">{a.resources.join(", ")}</span>
               ) : (
@@ -165,6 +174,26 @@ export function ApprovalCard({ approval: a, agent, announce }: { approval: Appro
                   )}
                 </>
               )}
+            </dd>
+          </>
+        )}
+        {changes.length > 0 && (
+          <>
+            <dt className="text-muted">{t("approval.content")}</dt>
+            <dd className="flex min-w-0 flex-col gap-2">
+              {changes.map((i, n) => {
+                const label = t(`approval.kind.${i.kind}` as MessageKey, { name: i.resource });
+                return (
+                  <div key={n}>
+                    <span className="break-all">{label}</span>
+                    {/* Plain text from the core: "- " out, "+ " in. Focusable, so the keyboard can scroll it. */}
+                    <pre tabIndex={0} role="group" aria-label={label} className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap rounded-sm bg-sunken px-2 py-1 font-mono text-xs [overflow-wrap:anywhere]">
+                      {i.content}
+                    </pre>
+                    {i.hidden_bytes > 0 && <p className="mt-1 font-medium text-warning">{t("approval.hidden", { bytes: i.hidden_bytes })}</p>}
+                  </div>
+                );
+              })}
             </dd>
           </>
         )}

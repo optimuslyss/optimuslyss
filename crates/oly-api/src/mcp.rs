@@ -352,7 +352,7 @@ fn server(v: ServerView) -> McpServer {
         tools_listed_at: v.row.tools_listed_at.clone(),
         agent_ids: v.agent_ids,
         isolation: v.isolation,
-        warnings: vec![],
+        warnings: oly_core::mcp::warnings(s),
     }
 }
 

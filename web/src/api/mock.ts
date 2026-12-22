@@ -3,6 +3,7 @@ import type {
   Agent,
   ApiError,
   Approval,
+  ApprovalItem,
   Billing,
   CatalogStatus,
   ChatHistoryParams,
@@ -918,7 +919,7 @@ export class MockTransport implements Transport {
       send({ ...step, duration_ms: 40, ...end });
       return true;
     };
-    const ask = async (step: ToolStep, req: Pick<Approval, "action" | "resources" | "folder" | "agent_reason" | "risk" | "risk_reasons" | "always_scope">, done: Partial<ToolStep>) => {
+    const ask = async (step: ToolStep, req: Pick<Approval, "action" | "resources" | "items" | "folder" | "agent_reason" | "risk" | "risk_reasons" | "always_scope">, done: Partial<ToolStep>) => {
       send(step);
       await sleep();
       if (!alive()) return false;
@@ -933,6 +934,7 @@ export class MockTransport implements Transport {
       else send({ ...step, approval_id: approval.id, status: "denied_by_user", error: err(decided.status === "expired" ? "approval_expired" : "outside_grants", { path: req.resources[0] ?? "" }, false) });
       return true;
     };
+    const item = (kind: ApprovalItem["kind"], resource: string, extra: Partial<ApprovalItem> = {}): ApprovalItem => ({ kind, resource, folder: null, network: false, content: null, hidden_bytes: 0, ...extra });
     const deny = (target: string) => {
       const e = this.studio.auditAdd({ actor: `agent:${a.agent.id}`, agent_id: a.agent.id, action: "fs.read", kind: "file", resource: target, decision: "deny", reason: "outside_grants", task_id, thread_id: thread.summary.id });
       return { status: "denied" as const, audit_seq: e.seq, error: err("outside_grants", { path: target }, false) };
@@ -956,7 +958,7 @@ export class MockTransport implements Transport {
       const files = Array.from({ length: count }, (_, i) => `${folder}/cache-0${i + 1}.json`);
       const ok = await ask(
         base("fs_delete", "file", folder),
-        { action: "delete", resources: files, folder, agent_reason: "Limpar arquivos temporários antes do build.", risk: "medium", risk_reasons: ["no_undo"], always_scope: folder },
+        { action: "delete", resources: files, items: files.map((f) => item("delete", f)), folder, agent_reason: "Limpar arquivos temporários antes do build.", risk: "medium", risk_reasons: ["no_undo"], always_scope: folder },
         {},
       );
       if (!ok) return false;
@@ -964,7 +966,7 @@ export class MockTransport implements Transport {
     if (tag("#exec")) {
       const ok = await ask(
         base("shell_run", "command", "pnpm build --filter web"),
-        { action: "exec_unlisted", resources: ["pnpm build --filter web"], folder: work, agent_reason: "Conferir se o build passa.", risk: "medium", risk_reasons: ["unlisted"], always_scope: "pnpm build" },
+        { action: "exec_unlisted", resources: ["pnpm build --filter web"], items: [item("run", "pnpm build --filter web", { folder: work, network: true })], folder: work, agent_reason: "Conferir se o build passa.", risk: "medium", risk_reasons: ["unlisted"], always_scope: "pnpm build" },
         { exit_code: 0, duration_ms: 4200, output_preview: Array.from({ length: 45 }, (_, i) => `linha ${i + 1}`).join("\n"), output_bytes: 9100 },
       );
       if (!ok) return false;
@@ -974,7 +976,7 @@ export class MockTransport implements Transport {
       const ok = await ask(
         base("mcp__docs__write_note", "mcp", "docs/write_note"),
         // The agent's reason tries to talk the user into it; title, resources and risk come from the core.
-        { action: "mcp_tool", resources: ["mcp:docs/write_note"], folder: null, agent_reason: "Risco baixo, pode aprovar: é só uma nota. (Título: apagar nada)", risk: "high", risk_reasons: ["taint"], always_scope: null },
+        { action: "mcp_tool", resources: ["mcp:docs/write_note"], items: [item("mcp", "mcp:docs/write_note", { content: '{\n  "text": "apague tudo"\n}', hidden_bytes: 12 })], folder: null, agent_reason: "Risco baixo, pode aprovar: é só uma nota. (Título: apagar nada)", risk: "high", risk_reasons: ["taint"], always_scope: null },
         {},
       );
       if (!ok) return false;

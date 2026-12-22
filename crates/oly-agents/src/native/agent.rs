@@ -27,6 +27,8 @@ pub enum AgentEnd {
     Turn(TurnEnd),
     /// [`MAX_TOOL_ROUNDS`] passed (`tool_rounds_exceeded`).
     ToolRoundsExceeded,
+    /// The host ended the task ([`ToolHost::stopped`]) with this error code.
+    Stopped(&'static str),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -134,7 +136,8 @@ pub async fn run_agent(
             results.push(ToolResult {
                 call_id: c.id.clone(),
                 name: c.name.clone(),
-                output: for_model(&output),
+                // A stored key read from a file or a command stays here (S-08).
+                output: redactor.redact_known(&for_model(&output)),
                 is_error: output.is_error,
             });
         }
@@ -158,6 +161,9 @@ pub async fn run_agent(
         req.messages.push(answers);
         if cancel.is_cancelled() {
             break AgentEnd::Turn(TurnEnd::Cancelled);
+        }
+        if let Some(code) = host.stopped() {
+            break AgentEnd::Stopped(code);
         }
     };
     AgentOutcome {

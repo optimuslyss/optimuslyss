@@ -163,9 +163,9 @@ Formato: **ID · título** · STRIDE · probabilidade / impacto · **severidade*
 - Mitigação:
   1. "Sempre permitir" vira `grant` de `origin = user` pelo fluxo ★ (`agent.grants_put`) e é **por prefixo de `argv`** (`git status`, `cargo test`), nunca curinga, nunca de uma palavra só (salvo uma lista fechada de leitura, como `ls` e `cat`) e nunca para interpretadores e trampolins (`bash`, `sh`, `zsh`, `python`, `py`, `ipython`, `node`, `npx`, `perl`, `ruby`, `awk`, `sed` sem `--sandbox`, `make`, `pnpm dlx`, `npm exec`, `uv run`, `go run`, `env`, `xargs`, `find -exec`, `git -c`, `ssh`; lista completa no plano, §1 (b1)), que pedem a cada vez. Embrulhos (`nice`, `timeout`, `nohup`, `stdbuf`, `busybox`) são desembrulhados e o comando de dentro é o que conta. Escrita "sempre" vale para uma pasta, nunca para a raiz do usuário (`~`) nem para `/`.
   2. Não existe "aprovar todas". Pedidos iguais da mesma tarefa se agrupam num cartão com contagem.
-  3. Mais de 10 pedidos pendentes na tarefa, ou 30 em 10 minutos, pausam a tarefa (`paused`) em vez de continuar pedindo.
+  3. Mais de 10 pedidos pendentes na tarefa são recusados sem mostrar cartão (`too_many_requests`); 30 em 10 minutos terminam a tarefa (`approval_limit`) em vez de continuar pedindo. O dono continua com uma nova mensagem.
   4. **Tempo:** pendente expira em 15 minutos (configurável), e expirada vale como recusa; nada é aprovado por tempo.
-- Teste: tentar gravar "sempre permitir" para `bash -c` é recusado; a 11ª aprovação pendente pausa a tarefa; aprovação expirada resulta em `expired` e a ação não roda.
+- Teste: tentar gravar "sempre permitir" para `bash -c` é recusado; 11 pedidos numa rodada não mostram nenhum cartão; aprovação expirada resulta em `expired` e a ação não roda.
 
 ### 2.5 MCP
 
@@ -270,7 +270,7 @@ O QA (`argus-qualidade`) e o revisor (`sage-revisao`) cobram cada item; os requi
 15. Seccomp em `shell_run` e MCP stdio: `socket(AF_UNIX)` negado, famílias de rede negadas sem permissão de rede, `io_uring_setup` negado (A-09).
 16. `http_fetch` só para hosts liberados, sem privado/loopback/link-local salvo IP literal liberado, resolvedor contra *rebinding*, redirecionamento rechecado e limites (A-10).
 17. Aprovar só pelo diálogo nativo; aprovação ligada ao *hash* da ação, de uso único, com a política checada de novo na execução; texto escapado (A-11).
-18. "Sempre permitir" por prefixo de `argv`, pelo fluxo ★, nunca para interpretadores e trampolins; sem "aprovar todas"; pausa com 10 pendentes ou 30 em 10 minutos; expira em 15 minutos como recusa (A-12).
+18. "Sempre permitir" por prefixo de `argv`, pelo fluxo ★, nunca para interpretadores e trampolins; sem "aprovar todas"; recusa acima de 10 pendentes e fim da tarefa com 30 em 10 minutos; expira em 15 minutos como recusa (A-12).
 19. MCP stdio sob o mesmo sandbox, com as pastas do agente e uma pasta de estado própria, um processo por (agente, servidor), segredo só no ambiente e nunca em `args`, log redigido e em anel (A-13).
 20. `mcp.add`, `mcp.update` e `agent.mcp_set` (quando amplia) são ★; segredos de MCP ligados à origem na AAD (A-14).
 21. Cliente MCP HTTP com as regras S-10, S-11 e S-13 do M1 (A-15).

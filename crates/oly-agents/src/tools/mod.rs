@@ -85,6 +85,12 @@ pub trait ToolHost: Send + Sync {
         flags: TurnFlags,
         cancel: &'a CancellationToken,
     ) -> BoxFuture<'a, Vec<ToolOutput>>;
+
+    /// A brake went off (A-01, A-12): the task ends after this round with this
+    /// error code, whatever the model wants next.
+    fn stopped(&self) -> Option<&'static str> {
+        None
+    }
 }
 
 /// The built-in tools the model is offered, in this order; `shell_run` only

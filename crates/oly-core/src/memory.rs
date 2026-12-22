@@ -20,6 +20,12 @@ pub(crate) fn refused(r: MemoryRefused) -> ApiError {
     })
 }
 
+/// The owner's record of a memory written: its size, never its text (A-21).
+fn saved(agent_id: &str, action: &str, m: &MemoryRow) -> oly_store::repo::audit::NewAuditRow {
+    let detail = serde_json::json!({"bytes": m.body.len(), "locked": m.user_locked});
+    crate::audit::owner(Some(agent_id), action, "memory", &m.id, Some(detail))
+}
+
 impl Core {
     pub(crate) fn memory_changed(&self, agent_id: &str, memory_id: &str, change: ChangeKind) {
         self.hub.publish(
@@ -78,10 +84,17 @@ impl Core {
             tainted: false,
             source_task_id: None,
         };
+        let log = self.audit_log()?;
         let id = agent_id.to_owned();
         let row = self
             .store
-            .write(move |tx| memory::insert(tx, &id, &new))
+            .write(move |tx| {
+                let r = memory::insert(tx, &id, &new)?;
+                if let Ok(m) = &r {
+                    log.append(tx, &saved(&id, "memory.save", m))?;
+                }
+                Ok(r)
+            })
             .await
             .map_err(store_err)?
             .map_err(refused)?;
@@ -104,10 +117,17 @@ impl Core {
             by: Author::User,
             tainted: false,
         };
+        let log = self.audit_log()?;
         let (a, m) = (agent_id.clone(), memory_id.to_owned());
         let row = self
             .store
-            .write(move |tx| memory::update(tx, &a, &m, &edit))
+            .write(move |tx| {
+                let r = memory::update(tx, &a, &m, &edit)?;
+                if let Ok(m) = &r {
+                    log.append(tx, &saved(&a, "memory.fix", m))?;
+                }
+                Ok(r)
+            })
             .await
             .map_err(store_err)?
             .map_err(refused)?;
@@ -119,14 +139,14 @@ impl Core {
     /// leaves the disk too (A-20).
     pub async fn memory_delete(&self, memory_id: &str) -> Result<(), ApiError> {
         let agent_id = self.memory_owner(memory_id).await?;
-        let mac = self.audit_key()?;
+        let log = self.audit_log()?;
         let (a, m) = (agent_id.clone(), memory_id.to_owned());
         self.store
             .write(move |tx| {
                 let r = memory::delete(tx, &a, &m, Author::User)?;
                 if r.is_ok() {
                     let row = crate::audit::owner(Some(&a), "memory.delete", "memory", &m, None);
-                    oly_store::repo::audit::append(tx, &mac, &row)?;
+                    log.append(tx, &row)?;
                 }
                 Ok(r)
             })
@@ -190,6 +210,13 @@ mod tests {
             .await
             .unwrap();
         assert!(m.user_locked);
+        let (log, _) = c.audit_query(Default::default(), None, None).await.unwrap();
+        for action in ["memory.save", "memory.fix"] {
+            let r = log.items.iter().find(|r| r.action == action);
+            let r = r.unwrap_or_else(|| panic!("{action} is audited"));
+            assert_eq!((r.actor.as_str(), &r.resource), ("owner", &m.id));
+            assert!(!r.detail.as_deref().unwrap_or("").contains("Prefere"));
+        }
         let hits = c.memory_search(a, "curtas", None, None).await.unwrap();
         assert_eq!(hits.items.len(), 1);
         assert!(!hits.items[0].1.is_empty(), "matched ranges");

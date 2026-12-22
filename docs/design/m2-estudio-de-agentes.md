@@ -754,7 +754,7 @@ Layout de Provedores do M1 (lista + detalhe). Lista (`nav aria-label="Servidores
 - **Linha de configuração**: transporte + comando e argumentos em mono (stdio) ou host da URL (HTTP; só o host e o caminho, nunca a query). Variáveis e cabeçalhos aparecem só pelo **nome**, com valor `••••` (segredo, regra do M1).
 - **Erro** (estado `failed`, `unreachable`, `auth_failed`): `Banner danger` acima das seções com o texto da seção 9 (`errors.mcp_*`), a última linha de erro do processo em mono (`mcp.error.lastLine` → "Última mensagem do servidor:") e a ação.
 - **Agentes que usam**: avatares + nomes (links); "Gerenciar" abre um `Popover` com caixas por agente (ligar aqui é o mesmo que na aba MCP do agente). Nenhum agente: `mcp.agents.none` → "Nenhum agente usa este servidor ainda."
-- **Ferramentas**: lista (`<table>` nome mono · descrição) vinda do servidor; descrições são **dados não confiáveis** (RNF-SEG-04): mostradas como texto puro, cortadas em 200 caracteres, sem Markdown. Ferramentas que o servidor marca como de escrita/destrutivas (anotações MCP, C-19) levam `Badge` `⚠ escreve`. Sem ferramentas: `mcp.tools.none` → "O servidor não expõe ferramentas." Parado: `mcp.tools.stopped` → "Inicie o servidor para ver as ferramentas." (mostra a última lista conhecida, se houver, com "lista de {{time}}").
+- **Ferramentas**: lista (`<table>` nome mono · descrição) vinda do servidor; descrições são **dados não confiáveis** (RNF-SEG-04): mostradas como texto puro, inteiras (até 2 KiB, A-16), sem Markdown. Ferramentas que o servidor marca como de escrita/destrutivas (anotações MCP, C-19) levam `Badge` `⚠ escreve`. Sem ferramentas: `mcp.tools.none` → "O servidor não expõe ferramentas." Parado: `mcp.tools.stopped` → "Inicie o servidor para ver as ferramentas." (mostra a última lista conhecida, se houver, com "lista de {{time}}").
 - **Log**: contêiner mono `--text-xs`, fundo `--surface-sunken`, altura 320 px, rola por dentro, `role="log"` com `aria-live="off"` (nada é lido sozinho) e `tabindex="0"`. Preso ao fim enquanto o usuário não rola para cima (mesma regra da conversa, M1 §5.6.5). Últimas 1.000 linhas (C-20). Linhas de stderr com prefixo `stderr:`; eventos do app (iniciado, saiu com código N, reiniciado) em `--muted-foreground`. Já redigido pelo núcleo (segredos do cofre nunca aparecem). "Só erros" filtra stderr e eventos de falha; "Pausar" congela a vista (a coleta continua); "Copiar" copia as linhas visíveis; "Limpar" limpa a vista. Vazio: `mcp.log.empty` → "Nada no log ainda."
 - **Memória**: os processos dos servidores ficam fora da meta de memória ociosa e aparecem à parte (SRS §12.2): no detalhe, `mcp.memory` → "Usando {{mb}} MB" ao lado do status quando rodando (C-20).
 
@@ -1128,7 +1128,7 @@ E2E (Playwright no `web/` com o núcleo simulado e, nos marcados ★, contra o n
 - Log: preso ao fim, solta ao rolar, "Só erros", "Pausar", "Copiar", 1.000 linhas no máximo; leitor de tela não lê linhas novas.
 - Sob demanda: para depois de 10 min sem uso (relógio simulado); "Sempre" inicia ao abrir o app.
 - Remover: confirma com a lista de agentes; segredos saem do cofre.
-- Descrição de ferramenta com Markdown/HTML aparece como texto puro, cortada em 200.
+- Descrição de ferramenta com Markdown/HTML aparece como texto puro, inteira.
 
 **Conversa**
 - Agente do cabeçalho trocável antes da 1ª mensagem e fixo depois; `Ctrl+Shift+N`; filtro de agente na lista (aparece com ≥ 2); avatar em cada conversa e em cada resposta.
