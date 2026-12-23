@@ -73,8 +73,11 @@ mod linux {
         std::fs::create_dir_all(&secret).unwrap();
         std::fs::write(secret.join("key"), "PRIVATE").unwrap();
         let (file, bin) = (proj.join("run"), proj.join("bin/run"));
-        std::fs::copy("/usr/bin/cat", &file).unwrap();
-        std::fs::copy("/usr/bin/cat", &bin).unwrap();
+        // Not a copy of `cat`: on some systems it is one binary that goes by its name.
+        for p in [&file, &bin] {
+            std::fs::write(p, "#!/bin/sh\nexec /usr/bin/cat \"$1\"\n").unwrap();
+            std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
         let read = async |allowed: &Path, program: &Path, what: &Path| {
             let mut p = policy(&proj);
             allow_program(&mut p, allowed);
@@ -86,6 +89,10 @@ mod linux {
         };
         std::fs::write(proj.join("own"), "PRIVATE").unwrap();
         assert!(read(&file, &file, &proj.join("own")).await, "it runs");
+        assert!(
+            read(&bin, &bin, &proj.join("own")).await,
+            "and in a bin folder"
+        );
         let key = secret.join("key");
         let cat = Path::new("/usr/bin/cat");
         std::fs::remove_file(&file).unwrap();
