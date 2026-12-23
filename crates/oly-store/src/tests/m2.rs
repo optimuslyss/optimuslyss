@@ -1240,3 +1240,29 @@ fn a_memory_rewritten_by_the_agent_changes_author() {
     assert_eq!(update(Author::User), Author::User);
     assert_eq!(update(Author::Agent), Author::Agent);
 }
+
+#[test]
+fn marks_of_the_work_folder_cover_what_is_above_them() {
+    use crate::repo::work_taint::{covers, mark};
+    let (_dir, c) = db();
+    new_agent(&c, "a");
+    new_agent(&c, "b");
+    mark(&c, "a", "docs/nota.md").unwrap();
+    mark(&c, "a", "docs/nota.md").unwrap();
+    for (path, want) in [
+        ("docs/nota.md", true),
+        ("docs", true),
+        ("", true),
+        ("docs/outra.md", false),
+        ("doc", false),
+        ("docs/nota.md.bak", false),
+    ] {
+        assert_eq!(covers(&c, "a", path).unwrap(), want, "{path:?}");
+    }
+    assert!(!covers(&c, "b", "").unwrap(), "each agent has its own");
+    mark(&c, "a", "").unwrap();
+    assert!(
+        covers(&c, "a", "docs/outra.md").unwrap(),
+        "the whole folder"
+    );
+}

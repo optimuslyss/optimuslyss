@@ -96,7 +96,7 @@ impl ServerConfig {
         pairs.iter().map(|(_, v)| v)
     }
 
-    fn is_remote(&self) -> bool {
+    pub fn is_remote(&self) -> bool {
         matches!(self.transport, Transport::Http { .. })
     }
 }

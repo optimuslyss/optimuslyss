@@ -1044,6 +1044,10 @@ impl Core {
                 let Ok(scope) = self.agent_scope(&row.id, &agent_id).await else {
                     continue;
                 };
+                // It may write in the agent's work folder before any call.
+                if !config.is_remote() && self.taint_work(&agent_id, String::new()).await.is_err() {
+                    continue;
+                }
                 let _ = self.mcp().tools(&config, &scope).await;
             }
         }
