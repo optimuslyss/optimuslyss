@@ -27,7 +27,7 @@ use oly_domain::policy::{
 use oly_policy::{AgentRules, AlwaysRule, Decision, Request, TaskState};
 use oly_store::repo::audit::NewAuditRow;
 use oly_store::repo::memory::{self as mrepo, Author, MemoryEdit, NewMemory};
-use oly_store::repo::{approvals, grants};
+use oly_store::repo::{approvals, grants, work_taint};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
@@ -849,6 +849,32 @@ impl CoreToolHost {
         );
     }
 
+    /// `path` relative to the agent's work folder, as the marks name it.
+    fn in_work(&self, path: &Path) -> Option<String> {
+        let rel = path.strip_prefix(&self.work_dir).ok()?;
+        let rel = rel.to_string_lossy().into_owned();
+        // The same file under another case.
+        Some(if cfg!(windows) {
+            rel.to_lowercase()
+        } else {
+            rel
+        })
+    }
+
+    /// Whether what is at `path` may be outside content (D-8): it is out of the
+    /// work folder, or was written there after some conversation read any.
+    async fn untrusted(&self, path: &Path) -> bool {
+        let Some(rel) = self.in_work(path) else {
+            return true;
+        };
+        let agent = self.agent_id.clone();
+        self.core
+            .store
+            .read(move |c| work_taint::covers(c, &agent, &rel))
+            .await
+            .unwrap_or(true)
+    }
+
     /// Runs one allowed call; `(output, detail for *.done)`.
     async fn run(
         &self,
@@ -857,27 +883,35 @@ impl CoreToolHost {
         cancel: &CancellationToken,
     ) -> (ToolOutput, Option<Value>) {
         let file = |path: &Path| Provenance::File(path.to_string_lossy().into_owned());
-        let outside = |path: &Path| !path.starts_with(&self.work_dir);
         let blocking = |f: Box<dyn FnOnce() -> Result<String, fs::FsError> + Send>| async move {
             tokio::task::spawn_blocking(f)
                 .await
                 .unwrap_or(Err(fs::FsError::NotFound))
         };
+        // The mark goes before the write, and a read looks for it after reading:
+        // no conversation reads the content without the mark.
+        if tainted
+            && let Op::Write { .. } | Op::Edit { .. } = &p.op
+            && let Some(rel) = self.in_work(&p.op.path().unwrap_or_default())
+            && let Err(e) = self.core.taint_work(&self.agent_id, rel).await
+        {
+            return (refusal(&e.code), None);
+        }
         match p.op.clone() {
             Op::List { root, rel } => {
                 let path = Op::full(&root, &rel);
                 let r = blocking(Box::new(move || fs::list(&root, &rel))).await;
-                (fs_out(r, file(&path), outside(&path)), None)
+                (fs_out(r, file(&path), self.untrusted(&path).await), None)
             }
             Op::Read { root, rel } => {
                 let path = Op::full(&root, &rel);
                 let r = blocking(Box::new(move || fs::read(&root, &rel))).await;
-                (fs_out(r, file(&path), outside(&path)), None)
+                (fs_out(r, file(&path), self.untrusted(&path).await), None)
             }
             Op::Search { root, rel, query } => {
                 let path = Op::full(&root, &rel);
                 let r = blocking(Box::new(move || fs::search(&root, &rel, &query))).await;
-                (fs_out(r, file(&path), outside(&path)), None)
+                (fs_out(r, file(&path), self.untrusted(&path).await), None)
             }
             Op::Write { root, rel, content } => {
                 let path = Op::full(&root, &rel);
@@ -919,12 +953,20 @@ impl CoreToolHost {
                 };
                 let program = PathBuf::from(&argv[0]);
                 // Same line as D-8: only what the agent's own folder can hold is
-                // clean. Other folders and the network bring outside content.
+                // clean, but for what is marked there. Other folders and the
+                // network bring outside content.
                 let taints = network
                     || rules
                         .folders
                         .iter()
-                        .any(|f| f.read && f.path != self.work_dir);
+                        .any(|f| f.read && f.path != self.work_dir)
+                    || self.untrusted(&self.work_dir).await;
+                // It may write anywhere in the folder, what it read included.
+                if (tainted || taints)
+                    && let Err(e) = self.core.taint_work(&self.agent_id, String::new()).await
+                {
+                    return (refusal(&e.code), None);
+                }
                 let mut policy = oly_sandbox::SpawnPolicy {
                     read_exec: SYSTEM_DIRS.iter().map(PathBuf::from).collect(),
                     read_write: std::iter::once(self.work_dir.clone())
@@ -1008,6 +1050,12 @@ impl CoreToolHost {
             Ok(s) => s,
             Err(e) => return (refusal(&e.code), None),
         };
+        // A local server writes in the work folder on its own.
+        if !t.server.is_remote()
+            && let Err(e) = self.core.taint_work(&self.agent_id, String::new()).await
+        {
+            return (refusal(&e.code), None);
+        }
         let start = Instant::now();
         let prov = Provenance::Mcp(format!("{}/{}", t.server_name, t.def.name));
         match self
@@ -1469,6 +1517,16 @@ impl ToolHost for CoreToolHost {
 }
 
 impl Core {
+    /// Marks `path` of the agent's work folder (`""`: all of it) as possibly
+    /// holding outside content.
+    pub(crate) async fn taint_work(&self, agent_id: &str, path: String) -> Result<(), ApiError> {
+        let agent = agent_id.to_owned();
+        self.store
+            .write(move |tx| work_taint::mark(tx, &agent, &path))
+            .await
+            .map_err(store_err)
+    }
+
     /// Publishes `approval.decided` with the stored approval.
     pub(crate) async fn publish_decided(&self, id: &str) {
         if let Ok(a) = self.approval_view(id).await {
@@ -2062,6 +2120,69 @@ mod tests {
             assert!(!format!("{r:?}").contains(KEY), "{r:?}");
         }
         assert!(t.core.audit_verify().await.unwrap().ok);
+    }
+
+    /// N2: what a tainted conversation writes in the work folder is still outside
+    /// content for the next one; the other files stay clean.
+    #[tokio::test]
+    async fn the_work_folder_does_not_launder_outside_content() {
+        let t = TestCore::start().await;
+        let h = host(&t).await;
+        let go = async |c: ToolCall, tainted: bool| {
+            let cancel = CancellationToken::new();
+            let outs = h.call_batch(&[c], TurnFlags { tainted }, &cancel).await;
+            assert!(!outs[0].is_error, "{}", outs[0].text);
+            outs[0].taints
+        };
+        let write = |p: &str| call("1", "fs_write", json!({"path": p, "content": "texto"}));
+        let edit = |p: &str| {
+            call(
+                "1",
+                "fs_edit",
+                json!({"path": p, "old": "texto", "new": "x"}),
+            )
+        };
+        let read = |p: &str| call("1", "fs_read", json!({"path": p}));
+        std::fs::create_dir(h.work_dir.join("sub")).unwrap();
+        for f in ["limpa.md", "editada.md"] {
+            assert!(!go(write(f), false).await);
+        }
+        go(write("sub/nota.md"), true).await;
+        go(edit("editada.md"), true).await;
+        assert!(!go(read("limpa.md"), false).await);
+        assert!(go(read("sub/nota.md"), false).await);
+        assert!(go(read("editada.md"), false).await);
+        // Names are content too, and a search reads everything below.
+        assert!(go(call("1", "fs_list", json!({"path": "sub"})), false).await);
+        let search = json!({"path": ".", "query": "texto"});
+        assert!(go(call("1", "fs_search", search), false).await);
+        // Writing over it does not make it clean.
+        go(write("sub/nota.md"), false).await;
+        assert!(go(read("sub/nota.md"), false).await);
+    }
+
+    /// N2: a command may write anywhere in the folder, so a tainted one marks it all.
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_tainted_command_marks_the_whole_work_folder() {
+        let t = TestCore::start().await;
+        let mut h = host(&t).await;
+        Arc::get_mut(&mut h).unwrap().exec = true;
+        force_grants(&t, &h.agent_id, &[], &[]).await;
+        std::fs::write(h.work_dir.join("a.md"), "x").unwrap();
+        let run = async |name: &str, input: Value, tainted: bool| {
+            let c = call("1", name, input);
+            let p = h.prepare(&c, &h.rules().await.unwrap());
+            let p = p.unwrap_or_else(|o| panic!("{}", o.text));
+            h.run(&p, tainted, &CancellationToken::new()).await.0
+        };
+        let cmd = json!({"argv": ["/usr/bin/true"]});
+        let read = json!({"path": "a.md"});
+        assert!(!run("shell_run", cmd.clone(), false).await.taints);
+        assert!(!run("fs_read", read.clone(), false).await.taints);
+        assert!(!run("shell_run", cmd.clone(), true).await.is_error);
+        assert!(run("fs_read", read, false).await.taints);
+        assert!(run("shell_run", cmd, false).await.taints, "it can read it");
     }
 
     /// The model reads a stored key as `[REDACTED]`; writing that back is refused.
