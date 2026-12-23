@@ -69,6 +69,19 @@ pub fn harden_process() {
     }
 }
 
+/// Call before any thread: glibc gives each busy thread its own heap (up to 8 per
+/// CPU) and seldom returns them, so the Tokio threads would keep memory they used
+/// once. Two heaps for all of them (memory target of SRS §12.2). WebKit runs in
+/// other processes, with an allocator of its own.
+pub fn limit_heaps() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: only sets a number inside the allocator; no other thread exists yet.
+    #[allow(unsafe_code)]
+    unsafe {
+        libc::mallopt(libc::M_ARENA_MAX, 2);
+    }
+}
+
 static DUMPABLE_FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// `OLY_MEMORY_REPORT=<path>` (Linux): every 30 s the core writes its own memory

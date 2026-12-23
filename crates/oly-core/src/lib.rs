@@ -51,7 +51,7 @@ pub use oly_providers::SocketOwner;
 pub use oly_secrets;
 pub use oly_store::repo;
 pub use providers::ProviderView;
-pub use util::{harden_process, init_logging, iso, new_id, now_iso};
+pub use util::{harden_process, init_logging, iso, limit_heaps, new_id, now_iso};
 
 /// What only the host can do: native dialogs and the system browser.
 pub trait Host: Send + Sync + 'static {

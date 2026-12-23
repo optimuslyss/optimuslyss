@@ -135,6 +135,7 @@ fn setup(app: &mut tauri::App, redactor: oly_core::oly_secrets::Redactor) -> tau
 fn main() {
     // Before any thread or file (req. 21, 25).
     oly_core::harden_process();
+    oly_core::limit_heaps();
     let redactor = oly_core::oly_secrets::Redactor::new();
     oly_core::init_logging(&redactor);
     tauri::Builder::default()
