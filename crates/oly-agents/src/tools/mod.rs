@@ -54,6 +54,16 @@ pub struct ToolOutput {
     /// The output is outside content (any MCP result, a file outside the agent's
     /// work folder; D-8): from now on the task is tainted (A-01).
     pub taints: bool,
+    pub info: StepInfo,
+}
+
+/// What only the host knows about a call, for its step in the chat.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct StepInfo {
+    pub approval_id: Option<String>,
+    pub duration_ms: Option<u32>,
+    /// `shell_run` only.
+    pub exit_code: Option<i32>,
 }
 
 /// What the runtime knows about the task when it calls tools.

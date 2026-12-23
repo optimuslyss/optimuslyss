@@ -62,7 +62,7 @@ impl FsError {
     pub fn code(&self) -> &'static str {
         match self {
             FsError::InvalidPath => "invalid_path",
-            FsError::NotGranted => "path_not_granted",
+            FsError::NotGranted => "outside_grants",
             FsError::NotFound => "not_found",
             FsError::NotRegularFile => "not_regular_file",
             FsError::NotAFolder => "not_a_folder",

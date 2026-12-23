@@ -4,8 +4,8 @@
 
 use std::time::{Duration, Instant, SystemTime};
 
-use oly_domain::TokenUsage;
 use oly_domain::events::{StreamDelta, StreamKind, ToolKind, ToolStatus, ToolStep};
+use oly_domain::{ApiError, TokenUsage};
 use oly_providers::{ChatMessage, ModelProvider, Role, ToolCall, ToolResult, TurnRequest};
 use oly_secrets::Redactor;
 use tokio_util::sync::CancellationToken;
@@ -41,6 +41,8 @@ pub struct AgentOutcome {
     pub reasoning: String,
     /// Summed over the rounds; `None` if no round reported usage.
     pub usage: Option<TokenUsage>,
+    /// Every call that ran or was refused, as the chat shows it.
+    pub steps: Vec<ToolStep>,
     pub end: AgentEnd,
     /// Some output was outside content (D-8).
     pub tainted: bool,
@@ -61,6 +63,7 @@ pub async fn run_agent(
 ) -> AgentOutcome {
     let start = Instant::now();
     let mut rounds = Vec::new();
+    let mut steps = Vec::new();
     let (mut text, mut reasoning) = (String::new(), String::new());
     let mut usage: Option<TokenUsage> = None;
     let mut tainted = flags.tainted;
@@ -100,7 +103,7 @@ pub async fn run_agent(
         round += 1;
 
         for c in &out.calls {
-            emit_step(&mut emit, redactor, c, ToolStatus::Running, None);
+            emit_step(&mut emit, tool_step(redactor, c, ToolStatus::Running, None));
         }
         let valid: Vec<ToolCall> = out
             .calls
@@ -123,16 +126,13 @@ pub async fn run_agent(
                     is_error: true,
                     provenance: Provenance::Policy,
                     taints: false,
+                    info: Default::default(),
                 }),
             };
             tainted |= output.taints;
-            let status = match (output.is_error, &output.provenance) {
-                (false, _) => ToolStatus::Done,
-                (true, Provenance::Policy) if cancel.is_cancelled() => ToolStatus::Cancelled,
-                (true, Provenance::Policy) => ToolStatus::Denied,
-                (true, _) => ToolStatus::Failed,
-            };
-            emit_step(&mut emit, redactor, c, status, Some(&output.text));
+            let step = tool_step(redactor, c, status_of(&output, cancel), Some(&output));
+            steps.push(step.clone());
+            emit_step(&mut emit, step);
             results.push(ToolResult {
                 call_id: c.id.clone(),
                 name: c.name.clone(),
@@ -171,6 +171,7 @@ pub async fn run_agent(
         text,
         reasoning,
         usage,
+        steps,
         end,
         tainted,
         duration: start.elapsed(),
@@ -217,6 +218,7 @@ fn invalid_arguments(raw: &str) -> ToolOutput {
         is_error: true,
         provenance: Provenance::Policy,
         taints: false,
+        info: Default::default(),
     }
 }
 
@@ -272,35 +274,77 @@ fn target_of(c: &ToolCall) -> String {
     }
 }
 
-fn emit_step(
-    emit: &mut impl FnMut(Batch),
+/// Refusals of the core that a permission or a limit explains; any other error
+/// is a call that did not work.
+const DENIALS: &[&str] = &[
+    "outside_grants",
+    "forbidden_path",
+    "exec_disabled",
+    "policy_abuse",
+    "approval_limit",
+    "too_many_requests",
+    "request_too_long",
+    "redacted_content",
+];
+
+/// The code of `error: <code>` or `error: <code>: <why>`. A tool's own text may
+/// start the same way, so only what looks like a code counts.
+fn error_code(o: &ToolOutput) -> Option<&str> {
+    let rest = o.text.strip_prefix("error: ").filter(|_| o.is_error)?;
+    let code = rest.split(':').next()?;
+    (code.len() <= 40 && code.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')).then_some(code)
+}
+
+fn status_of(o: &ToolOutput, cancel: &CancellationToken) -> ToolStatus {
+    if !o.is_error {
+        return ToolStatus::Done;
+    }
+    if o.provenance != Provenance::Policy {
+        return ToolStatus::Failed;
+    }
+    match error_code(o) {
+        Some("denied_by_user" | "approval_expired") => ToolStatus::DeniedByUser,
+        Some(c) if DENIALS.contains(&c) => ToolStatus::Denied,
+        _ if cancel.is_cancelled() => ToolStatus::Cancelled,
+        _ => ToolStatus::Failed,
+    }
+}
+
+/// A call as the chat shows it, live and in the history; redacted.
+pub fn tool_step(
     redactor: &Redactor,
     c: &ToolCall,
     status: ToolStatus,
-    output: Option<&str>,
-) {
+    output: Option<&ToolOutput>,
+) -> ToolStep {
     let input = match &c.input {
         Ok(v) => v.to_string(),
         Err(raw) => raw.clone(),
     };
-    let output_bytes = output
-        .filter(|o| o.len() > PREVIEW_BYTES)
-        .map(|o| u32::try_from(o.len()).unwrap_or(u32::MAX));
-    let step = ToolStep {
+    let target = redactor.redact(&cut(&target_of(c), 300));
+    let info = output.map(|o| o.info.clone()).unwrap_or_default();
+    ToolStep {
         call_id: c.id.clone(),
         name: c.name.clone(),
         kind: kind_of(&c.name),
-        target: redactor.redact(&cut(&target_of(c), 300)),
         status,
         input_preview: Some(redactor.redact(&preview(&input))),
-        output_preview: output.map(|o| redactor.redact(&preview(o))),
-        output_bytes,
-        duration_ms: None,
-        exit_code: None,
-        approval_id: None,
+        output_preview: output.map(|o| redactor.redact(&preview(&o.text))),
+        output_bytes: output
+            .filter(|o| o.text.len() > PREVIEW_BYTES)
+            .map(|o| u32::try_from(o.text.len()).unwrap_or(u32::MAX)),
+        duration_ms: info.duration_ms,
+        exit_code: info.exit_code,
+        approval_id: info.approval_id,
         audit_seq: None,
-        error: None,
-    };
+        error: output
+            .and_then(error_code)
+            .map(|code| ApiError::new(code).with_param("path", &target)),
+        target,
+    }
+}
+
+fn emit_step(emit: &mut impl FnMut(Batch), step: ToolStep) {
     emit(Batch {
         deltas: vec![StreamDelta {
             kind: StreamKind::Tool,

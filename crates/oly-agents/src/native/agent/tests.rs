@@ -92,6 +92,7 @@ fn file_output(text: &str, taints: bool) -> ToolOutput {
         is_error: false,
         provenance: Provenance::File("/home/u/proj/a.md".into()),
         taints,
+        info: Default::default(),
     }
 }
 
@@ -191,7 +192,7 @@ async fn a_round_of_calls_goes_back_to_the_model_with_one_result_each() {
         .collect();
     assert!(steps.contains(&("c1".into(), ToolStatus::Running)));
     assert!(steps.contains(&("c1".into(), ToolStatus::Done)));
-    assert!(steps.contains(&("c2".into(), ToolStatus::Denied)));
+    assert!(steps.contains(&("c2".into(), ToolStatus::Failed)));
 }
 
 #[tokio::test]
@@ -242,6 +243,7 @@ async fn cancel_during_the_tools_ends_after_answering() {
         is_error: true,
         provenance: Provenance::Policy,
         taints: false,
+        info: Default::default(),
     });
     h.cancel_on_call = Some(cancel.clone());
     let (out, batches) = go(&m, &h, &cancel).await;
@@ -288,4 +290,46 @@ async fn calls_of_an_unfinished_turn_never_run() {
     assert_eq!(out.end, AgentEnd::Turn(TurnEnd::ContentBlocked));
     assert!(h.batches.lock().unwrap().is_empty());
     assert_eq!(out.rounds[0].results.len(), 1);
+}
+
+#[test]
+fn a_step_says_why_it_did_not_work() {
+    let step = |text: &str, provenance| {
+        let o = ToolOutput {
+            text: text.into(),
+            is_error: true,
+            provenance,
+            taints: false,
+            info: Default::default(),
+        };
+        let c = call("1", Ok(serde_json::json!({"path": "/x"})));
+        let status = status_of(&o, &CancellationToken::new());
+        let s = tool_step(&Redactor::new(), &c, status, Some(&o));
+        (s.status, s.error.map(|e| e.code))
+    };
+    let code = |c: &str| Some(c.to_owned());
+    for (text, want) in [
+        (
+            "error: outside_grants",
+            (ToolStatus::Denied, code("outside_grants")),
+        ),
+        (
+            "error: too_many_requests: at most 10",
+            (ToolStatus::Denied, code("too_many_requests")),
+        ),
+        (
+            "error: denied_by_user",
+            (ToolStatus::DeniedByUser, code("denied_by_user")),
+        ),
+        (
+            "error: command_not_found",
+            (ToolStatus::Failed, code("command_not_found")),
+        ),
+    ] {
+        assert_eq!(step(text, Provenance::Policy), want, "{text}");
+    }
+    // The tool's own words are not a code of ours, and never a refusal.
+    let mcp = || Provenance::Mcp("s/t".into());
+    assert_eq!(step("error: Could not", mcp()), (ToolStatus::Failed, None));
+    assert_eq!(step("error: outside_grants", mcp()).0, ToolStatus::Failed);
 }

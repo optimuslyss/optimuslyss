@@ -933,6 +933,9 @@ impl Core {
         turn["est_cost_musd"] = json!(cost.and_then(|c| u32::try_from(c).ok()));
         turn["price_version"] = json!(price_version);
         turn["duration_ms"] = json!(duration_ms);
+        if let Some(o) = out.as_ref().filter(|o| !o.steps.is_empty()) {
+            turn["tools"] = json!(o.steps);
+        }
         let tainted = out.as_ref().map(|o| o.tainted);
         let (text, reasoning_text, rounds) = out
             .map(|o| {

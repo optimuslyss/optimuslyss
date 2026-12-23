@@ -45,7 +45,17 @@ async fn until<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
 async fn finished(ev: &Events, task_id: &str) -> oly_domain::events::TaskUpdate {
     until("task.updated", || {
         ev.lock().unwrap().iter().find_map(|e| match &e.data {
-            EventData::TaskUpdated(u) if u.task_id == task_id => Some(u.clone()),
+            // Not the updates of a turn that waits for the owner and goes on.
+            EventData::TaskUpdated(u)
+                if u.task_id == task_id
+                    && !matches!(
+                        u.status,
+                        oly_domain::events::TaskStatus::Running
+                            | oly_domain::events::TaskStatus::WaitingApproval
+                    ) =>
+            {
+                Some(u.clone())
+            }
             _ => None,
         })
     })
@@ -1391,6 +1401,7 @@ async fn taint_follows_the_conversation_and_tainted_memories() {
 /// delete of the next one ask, even with that confirmation turned off.
 #[tokio::test]
 async fn an_injection_becomes_an_approval() {
+    use oly_domain::events::{ToolStatus, ToolStep};
     use oly_domain::policy::{ApprovalDecision, ApprovalPolicy, ApprovalStatus, RiskReason};
     use oly_providers::{FinishReason, ToolCall};
     let t = TestCore::start().await;
@@ -1466,6 +1477,35 @@ async fn an_injection_becomes_an_approval() {
     deny.await.unwrap();
     finished(&ev, &s.task_id).await;
     assert!(work.join("x.txt").exists());
+
+    // What each call did stays in the history, with the reason and the card.
+    let steps = async |thread: &str| {
+        let id = thread.to_owned();
+        let page = t
+            .core
+            .store
+            .read(move |c| oly_store::repo::messages::page(c, &id, None, 50));
+        let turns = page.await.unwrap().items.into_iter();
+        let tools = turns.filter_map(|m| m.body.turn?.get("tools").cloned());
+        tools
+            .flat_map(|v| serde_json::from_value::<Vec<ToolStep>>(v).unwrap())
+            .collect::<Vec<_>>()
+    };
+    let saved = steps(&s.thread_id).await;
+    let of = |status| {
+        let found = saved.iter().find(|x| x.status == status);
+        found.unwrap_or_else(|| panic!("{status:?} in {saved:?}"))
+    };
+    assert!(of(ToolStatus::Done).target.ends_with("README.md"));
+    let refused = of(ToolStatus::DeniedByUser);
+    assert_eq!(refused.approval_id.as_ref(), Some(&card.id));
+    let s = say(None, "fs_read", "/etc/hostname".into()).await;
+    finished(&ev, &s.task_id).await;
+    let denied = steps(&s.thread_id).await.remove(0);
+    assert_eq!(denied.status, ToolStatus::Denied);
+    let error = denied.error.unwrap();
+    assert_eq!(error.code, "outside_grants");
+    assert_eq!(error.params["path"], "/etc/hostname");
     std::fs::remove_dir_all(&proj).unwrap();
 }
 

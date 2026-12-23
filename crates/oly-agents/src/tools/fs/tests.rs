@@ -59,9 +59,9 @@ fn resolve_splits_and_refuses() {
         assert_eq!(code(resolve(bad, &work, &roots)), "invalid_path", "{bad:?}");
     }
     let etc = s(abs(&["etc", "passwd"]));
-    assert_eq!(code(resolve(&etc, &work, &roots)), "path_not_granted");
+    assert_eq!(code(resolve(&etc, &work, &roots)), "outside_grants");
     let sibling = s(abs(&["home", "u", "projX", "a"]));
-    assert_eq!(code(resolve(&sibling, &work, &roots)), "path_not_granted");
+    assert_eq!(code(resolve(&sibling, &work, &roots)), "outside_grants");
 }
 
 #[cfg(unix)]
@@ -301,9 +301,6 @@ fn a_root_swapped_for_a_link_is_refused() {
     assert!(list(&granted, Path::new("")).is_ok());
     stdfs::rename(root.join("a"), root.join("old")).unwrap();
     std::os::unix::fs::symlink(&outside, root.join("a")).unwrap();
-    assert_eq!(code(read(&granted, Path::new("key"))), "path_not_granted");
-    assert_eq!(
-        code(write(&granted, Path::new("n"), "x")),
-        "path_not_granted"
-    );
+    assert_eq!(code(read(&granted, Path::new("key"))), "outside_grants");
+    assert_eq!(code(write(&granted, Path::new("n"), "x")), "outside_grants");
 }
