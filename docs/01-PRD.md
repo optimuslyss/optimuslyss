@@ -70,7 +70,7 @@ Fora do público-alvo no MVP: usuários sem nenhum conhecimento técnico, empres
 ### 4.3 Guardrails (não podem piorar)
 - Zero incidente de segredo vazado em log, export ou sincronização.
 - Zero acesso de agente fora das pastas permitidas: garantido para as ferramentas do app e para CLIs no Linux (Landlock); no Windows, CLIs rodam com "isolamento parcial" rotulado na tela até o AppContainer (SRS D2).
-- Memória ociosa do app ≤ 250 MB (**meta**, a confirmar pelo Arquiteto no SRS).
+- Memória ociosa do app ≤ 300 MB, e cada marco no máximo 10 MB acima do anterior (**meta** revista em 2026-12-22, SRS §12.2; era 250 MB).
 
 ## 5. Escopo: os módulos
 
@@ -318,7 +318,7 @@ Leitura: o WF-02 tem RICE médio mas é o diferencial do produto, então entra n
 - **RNF-SEG-06** Atualizações assinadas e verificadas antes de instalar.
 
 ### 7.2 Desempenho (metas a confirmar no SRS)
-- Metas detalhadas e máquina de referência no SRS §12. Resumo: abertura a frio ≤ 2 s (p95); memória ociosa ≤ 250 MB somando núcleo e webview, **sem** processos de CLI e MCP (mostrados à parte); instalador NSIS, `.deb` e `.rpm` ≤ 30 MB; AppImage maior (embute GTK e WebKitGTK, medir no spike S-02) (SRS D3, D4).
+- Metas detalhadas e máquina de referência no SRS §12. Resumo: abertura a frio ≤ 2 s (p95); memória ociosa ≤ 300 MB somando núcleo e webview, **sem** processos de CLI e MCP (mostrados à parte); instalador NSIS, `.deb` e `.rpm` ≤ 30 MB; AppImage maior (embute GTK e WebKitGTK, medir no spike S-02) (SRS D3, D4).
 - Canvas: ver WF-01.
 - Streaming da resposta do modelo na tela com atraso ≤ 100 ms sobre o recebido do provedor.
 

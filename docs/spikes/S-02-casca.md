@@ -102,3 +102,31 @@ RSS somado da árvore, só como referência: 380–397 MiB.
 - Contra o spike, o USS do núcleo subiu de 47–54 para 60–67 MiB (o núcleo de verdade custa cerca de 13 MiB privados) e o PSS da árvore de 145–213 para ~232 MiB. Parte da alta do PSS vem da condição: agora nenhum outro app WebKitGTK divide as páginas das bibliotecas, então o app paga a parte inteira (o pior caso, e o certo para o critério).
 - **Risco para o M2:** a folga de ~6 MB na árvore não cabe uma tela nova pesada. Medir de novo com o mesmo script a cada tela grande e antes do canvas (meta própria de 450 MB).
 - Tempo de abertura a frio não foi medido: o projeto ainda não tem um marcador de primeira pintura para cronometrar, e medir pelo relógio de parede não seria comparável.
+
+## Medição do M2 (2026-12-22)
+Em 2026-12-18 o M2 marcou 254–266 MiB, com o `WebKitWebProcess` em ~102 MiB de USS contra 65 na tabela do M1, e o aumento foi atribuído à interface. Medidos lado a lado, os dois marcos dão quase o mesmo na interface: a comparação com um número de outro dia não valia.
+
+**Como:** os `.deb` do CI de `805b8c9` (código igual ao medido no M1) e `4214c6e` (M2), alternados na mesma sessão, 2 vezes cada, dados num diretório temporário, 50 s parados na tela inicial. Mesma máquina do M1, com o mesmo WebKitGTK 2.54.3. **Diferenças do método do M1:** 50 s em vez de 10 min, outros programas abertos (nenhum com WebKitGTK além de um serviço do GNOME, presente em todas as rodadas).
+
+PSS em MiB, média das duas rodadas:
+
+| | Interface | Núcleo | Rede | Árvore | Rodadas (árvore) |
+|---|---:|---:|---:|---:|---|
+| M1 | 127,0 | 92,9 | 19,8 | 239,8 | 240,7 e 239,0 |
+| M2 | 129,3 | 99,1 | 22,2 | 250,4 | 256,7 e 244,2 |
+
+- **O M2 custa cerca de 10 MiB**, a maior parte no núcleo. São só duas rodadas, e a diferença entre pares foi de 16 e 5 MiB.
+- O mesmo M1 marcou 230–233 MiB em 2026-12-17 e 239–241 nesta sessão. A causa da variação não foi identificada.
+- Cerca de 50 MiB do USS da interface são código do WebKitGTK e do JavaScriptCore, que o app não controla. Desligar a composição ou desenhar na CPU não reduz a memória de forma útil (USS de 101 para 107 e 99,5 MiB).
+
+**Cortes testados**, numa segunda sessão, 2 rodadas cada:
+
+| | Árvore (média) | Rodadas |
+|---|---:|---|
+| M2 | 256,2 | 258,6 e 253,8 |
+| `M_ARENA_MAX=2` no núcleo | 255,8 | 258,0 e 253,5 |
+| `M_ARENA_MAX=2` em todos os processos | 255,9 | 259,8 e 252,0 |
+
+Sem efeito além da variação entre rodadas: descartado (PR #69). Reduzir os leitores do SQLite de 4 para 2 pouparia 0,5 MiB, medido num programa à parte, e cortaria pela metade as leituras simultâneas: descartado.
+
+**Conclusão:** o M2 fica entre 256 e 272 MB nas duas sessões, acima dos 250 MB. A meta passou para **300 MB, com no máximo 10 MB a mais por marco**, medidos lado a lado (decisão do Jean, SRS §12.2). O USS do núcleo, de 68 a 74 MiB (71–77 MB), passa nos 80 MB, com pouca folga para o M3.
