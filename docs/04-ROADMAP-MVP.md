@@ -129,7 +129,7 @@ Escopo: EST-01 a EST-05; `oly-policy` (permissões de ler, escrever e executar, 
 
 **Critério de saída (demo):** criar um agente com ícone e instruções em `AGENTS.md`; ele lembra uma memória essencial em outra conversa e não vê a memória de outro agente; ao pedir para ler fora da pasta liberada, a ação é negada e registrada na auditoria; uma ação destrutiva pede confirmação; um servidor MCP local liga, aparece com status e log, e o agente usa uma ferramenta dele; em kernel abaixo do 7.1 a tela mostra "isolamento parcial".
 
-**Medições de saída:** memória ociosa de novo, como no M1 (se passar da meta, parar e decidir antes do M3); busca vetorial (`s05_bench`) na máquina de referência (i5-10210U ou Ryzen 5 3500U, SSD SATA) antes de abrir o M3 e o M4: p95 acima de 200 ms → o M4 usa `int8[768]` (S-05).
+**Medições de saída:** memória ociosa de novo, como no M1 (se passar da meta, parar e decidir antes do M3; **feito em 2026-12-22:** 256–272 MB, acima dos 250 MB de então, e a meta passou para 300 MB com no máximo 10 MB a mais por marco, SRS §12.2); busca vetorial (`s05_bench`) na máquina de referência (i5-10210U ou Ryzen 5 3500U, SSD SATA) antes de abrir o M3 e o M4: p95 acima de 200 ms → o M4 usa `int8[768]` (S-05).
 
 **Riscos:** kernel < 7.1 (comum em distros LTS e VPS) → o sandbox fica em `Partial` e a fuga por socket UNIX com caminho continua aberta (S-03). Rotular sempre; não bloquear.
 

@@ -1136,7 +1136,7 @@ E2E (Playwright no `web/` com o núcleo simulado e, nos marcados ★, contra o n
 
 **Geral**
 - Temas claro e escuro (avatares com borda visível no escuro), zoom 200% em janela de 1280, < 720 px (abas roláveis, auditoria em blocos), `pointer: coarse` (44 px), `prefers-reduced-motion`, idioma en sem pt-BR sobrando.
-- Memória ociosa medida depois de cada rota nova e no fim (meta ≤ 250 MB PSS; roadmap M2). ★
+- Memória ociosa medida depois de cada rota nova e no fim (meta ≤ 300 MB PSS; SRS §12.2). ★
 
 ---
 

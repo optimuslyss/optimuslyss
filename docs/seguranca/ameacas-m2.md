@@ -290,7 +290,7 @@ O QA (`argus-qualidade`) e o revisor (`sage-revisao`) cobram cada item; os requi
 - **D-7:** no Windows, `shell_run` e MCP stdio desligados por padrão; ligar exige confirmação extra, e cada comando pede aprovação, sem "sempre permitir". Recomendo sim até o AppContainer ou o nível de integridade baixo (seção 5). Isto responde em parte a Q3 da SRS, ainda aberta.
 - **D-8:** arquivo lido fora da pasta do próprio agente contamina o turno. Recomendo sim (repositórios clonados são o vetor mais comum). Custo: mais pedidos de aprovação quando o agente trabalha num projeto.
 - **D-9:** `AGENTS.md` só leitura para o agente, com a pasta de trabalho numa subpasta (`agents/<id>/work/`). Recomendo sim; precisa do aval do arquiteto, porque muda o `workdir` da SRS §5.
-- **D-10:** um processo MCP stdio por (agente, servidor). Recomendo sim. Custo: memória (os processos MCP ficam fora da meta de 250 MB pela SRS D4, mas pesam na máquina).
+- **D-10:** um processo MCP stdio por (agente, servidor). Recomendo sim. Custo: memória (os processos MCP ficam fora da meta de memória ociosa pela SRS D4, mas pesam na máquina).
 - **D-11:** aprovar só pelo diálogo nativo (recusar pela webview continua possível). Recomendo sim. Custo: um clique a mais por aprovação.
 
 ## 5. Fica para depois
