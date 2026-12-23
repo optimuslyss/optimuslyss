@@ -23,7 +23,7 @@ sha2 = "0.11.3"
 # MCP over HTTP (A-15): the client comes from oly_providers::guarded_client;
 # sse-stream only to build the events rmcp expects.
 reqwest = { version = "0.12.28", default-features = false }
-sse-stream = "0.2.6"
+sse-stream = "0.3.0"
 tokio-util = { version = "0.7.20", default-features = false }
 serde = { version = "1.0.229", features = ["derive"] }
 # M2 slices (plan §1): fs_* (b3) and the MCP client (c2). rmcp without its
@@ -34,7 +34,7 @@ rmcp = { version = "3.16", default-features = false, features = ["client", "tran
 
 # fs_* on Windows (A-07): reparse points, final path and volume of a handle.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
 tokio = { version = "1.54.1", features = ["macros", "rt", "test-util", "net"] }
