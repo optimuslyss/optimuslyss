@@ -509,6 +509,7 @@ export const ptBR = {
   "audit.reason.policy_abuse": "recusas demais na mesma tarefa",
   "audit.reason.approval_limit": "pedidos de aprovação demais em pouco tempo",
   "audit.reason.too_many_requests": "pedidos de aprovação demais de uma vez",
+  "audit.reason.request_too_long": "pedido longo demais para você ler",
   "audit.reason.cancelled": "a resposta foi parada",
   "audit.reason.not_regular_file": "não é um arquivo comum",
   "audit.reason.file_too_large": "arquivo grande demais",

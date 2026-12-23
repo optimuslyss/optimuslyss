@@ -102,10 +102,17 @@ pub fn resolve_program(program: &str, cwd: &Path, writable: &[PathBuf]) -> Optio
         .filter(|c| is_executable(c))
 }
 
+/// Opens `program` in the sandbox. As a granted folder, not a system one: those
+/// are checked to still be what was resolved, so a program swapped for a link
+/// before the start opens nothing (A-05).
+pub fn allow_program(policy: &mut SpawnPolicy, program: &Path) {
+    policy.read_only.push(program_grant(program));
+}
+
 /// What the sandbox opens so `program` can run: its folder when that is a `bin`
 /// (programs there call each other: `uvx` runs `uv`), else the file alone, so a
 /// program in `~` or `~/Downloads` does not open the folder around it.
-pub fn program_grant(program: &Path) -> PathBuf {
+fn program_grant(program: &Path) -> PathBuf {
     program
         .parent()
         .filter(|d| d.file_name().is_some_and(|n| n == "bin"))

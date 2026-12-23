@@ -1,9 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expectAccessible, ready, renderApp } from "../../test/render";
 import { middle, readQuery } from "./AuditView";
 
 describe("audit (design 5.9)", () => {
+  // The simulated records are minutes and hours old: just after midnight none would be of "today".
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 22, 18) }));
+  afterEach(() => void vi.useRealTimers());
+
   it("table by day with decision icon + text, unknown action raw; filters go to the URL; axe", async () => {
     const { user } = renderApp({ route: "/settings/audit" });
     await ready();

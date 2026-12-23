@@ -25,12 +25,13 @@ mod windows;
 /// socket filter is not here: [`spawn`] derives it from the kernel (D-6).
 #[derive(Debug, Clone)]
 pub struct SpawnPolicy {
-    /// Read and execute (system dirs, the resolved program's dir).
+    /// Read and execute, links followed: system dirs only.
     pub read_exec: Vec<PathBuf>,
     /// Read and write (granted folders with write, the task's `run/` dir, the
     /// MCP state dir).
     pub read_write: Vec<PathBuf>,
-    /// Read only (granted folders without write).
+    /// Read and execute (granted folders without write, the resolved program).
+    /// One whose path now leads elsewhere gives nothing.
     pub read_only: Vec<PathBuf>,
     /// `false`: no network socket at all (seccomp, any kernel). `true`: TCP
     /// connect to ports 80 and 443 only (Landlock ABI >= 4).

@@ -203,6 +203,12 @@ pub fn warnings(s: &McpServerInput) -> Vec<String> {
     }
 }
 
+/// A tool's description as the owner reads it: the model sees characters the
+/// screen would not show (A-16).
+pub fn description_shown(d: &McpToolDef) -> String {
+    crate::approvals::lines(&d.description)
+}
+
 /// A definition as text: what the owner compares when it changes (A-16).
 fn definition(d: &McpToolDef) -> String {
     format!(
@@ -1010,6 +1016,9 @@ impl Core {
             })
             .await
             .map_err(store_err)?;
+        self.mcp()
+            .stop_agent(agent_id, |s| servers.iter().any(|(id, _)| id == s))
+            .await;
         Ok(())
     }
 
