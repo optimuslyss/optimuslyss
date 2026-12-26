@@ -111,13 +111,11 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get install -y xvfb webkit2gtk-driver ./target/release/bundle/deb/*.deb
-          cargo install tauri-driver --version 2.2.0 --locked
-          xvfb-run -a node scripts/desktop-smoke.mjs /usr/bin/oly-desktop smoke.png
+          xvfb-run -a node scripts/desktop-smoke.mjs /usr/bin/oly-desktop smoke.png /usr/bin/WebKitWebDriver
       - name: The installed app opens (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          cargo install tauri-driver --version 2.2.0 --locked
           Start-Process (Get-Item target/release/bundle/nsis/*-setup.exe) -ArgumentList '/S' -Wait
           # The runner's driver matches its Edge, not its WebView2: another major version hangs on connect.
           $v = (Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application" -Directory | Where-Object Name -match '^\d+\.' | Sort-Object { [version]$_.Name } | Select-Object -Last 1).Name

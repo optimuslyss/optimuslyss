@@ -1,26 +1,35 @@
-// Opens the installed desktop app through tauri-driver and checks that it gets past its boot: the
-// window renders, and the core answered. Screens accepted: the app, or "create a password" where the
-// system has no key vault (CI on Linux). "O núcleo do app não respondeu" has neither, so it fails.
+// Opens the installed desktop app through the system's WebDriver and checks that it gets past its
+// boot: the window renders, and the core answered. Screens accepted: any page of the app, or "create
+// a password" where the system has no key vault (CI on Linux). "The app core did not respond" is neither.
 //
-// Usage: node scripts/desktop-smoke.mjs <app-binary> <screenshot.png> [native-driver]
-// Needs tauri-driver in PATH, and WebKitWebDriver (Linux) or msedgedriver (Windows).
+// Usage: node scripts/desktop-smoke.mjs <app-binary> <screenshot.png> <WebKitWebDriver|msedgedriver>
 import { spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
 
-const [app, shot, native] = process.argv.slice(2);
-if (!app || !shot) throw new Error("usage: desktop-smoke.mjs <app-binary> <screenshot.png> [native-driver]");
-const READY = '#main, input[autocomplete="new-password"]';
-const BASE = "http://127.0.0.1:4444";
+const [app, shot, driverPath] = process.argv.slice(2);
+if (!driverPath) throw new Error("usage: desktop-smoke.mjs <app-binary> <screenshot.png> <driver>");
+const READY = '#main[data-region], input[autocomplete="new-password"]';
+const PORT = 4445;
+const windows = process.platform === "win32";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const driver = spawn("tauri-driver", native ? ["--native-driver", native] : [], { stdio: "inherit" });
+// The variable is Tauri's switch for letting a driver control the webview (Linux).
+const driver = spawn(driverPath, [`--port=${PORT}`, ...(windows ? ["--verbose", "--log-path=driver.log"] : [])], {
+  stdio: "inherit",
+  env: { ...process.env, TAURI_WEBVIEW_AUTOMATION: "true" },
+});
 driver.on("error", (e) => {
-  console.error("tauri-driver did not start:", e.message);
+  console.error("the driver did not start:", e.message);
   process.exit(1);
 });
 
 async function wd(method, path, body) {
-  const r = await fetch(BASE + path, { method, headers: { "content-type": "application/json" }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(60_000) });
+  const r = await fetch(`http://127.0.0.1:${PORT}${path}`, {
+    method,
+    headers: { "content-type": "application/json" },
+    body: body && JSON.stringify(body),
+    signal: AbortSignal.timeout(60_000),
+  });
   const { value } = await r.json();
   if (!r.ok) throw new Error(`${method} ${path}: ${value?.error} ${value?.message}`);
   return value;
@@ -44,8 +53,9 @@ async function until(what, ms, run) {
 
 let session;
 try {
-  await until("tauri-driver", 15_000, () => wd("GET", "/status"));
-  const s = await wd("POST", "/session", { capabilities: { alwaysMatch: { "tauri:options": { application: app } } } });
+  await until("the driver", 15_000, () => wd("GET", "/status"));
+  const alwaysMatch = windows ? { browserName: "webview2", "ms:edgeOptions": { binary: app } } : { "webkitgtk:browserOptions": { binary: app, args: [] } };
+  const s = await wd("POST", "/session", { capabilities: { alwaysMatch } });
   session = `/session/${s.sessionId}`;
   try {
     await until("the first screen", 45_000, async () => (await wd("POST", `${session}/elements`, { using: "css selector", value: READY })).length > 0);
