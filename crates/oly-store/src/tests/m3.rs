@@ -119,3 +119,80 @@ fn one_team_per_project_and_a_paged_timeline() {
             .is_empty()
     );
 }
+
+#[test]
+fn a_session_keeps_its_folder_and_the_direct_agent_stays_out_of_lists() {
+    use crate::repo::{agents, projects, threads, workspaces};
+    let (_d, c) = db();
+    let bot = agents::ensure_default(&c, "/w").unwrap();
+    projects::create(&c, "prj1", "Site", None, "/home/u/site").unwrap();
+    agents::create(
+        &c,
+        &agents::NewAgent {
+            id: "agt_direct".into(),
+            name: "Optimuslyss".into(),
+            role: None,
+            description: None,
+            icon_json: "{}".into(),
+            workdir: "/w2".into(),
+            model: None,
+            reasoning: None,
+        },
+    )
+    .unwrap();
+    workspaces::set_direct_agent(&c, "prj1", "agt_direct").unwrap();
+    assert!(agents::get(&c, "agt_direct").unwrap().unwrap().direct);
+    let listed: Vec<String> = agents::list(&c, true)
+        .unwrap()
+        .into_iter()
+        .map(|a| a.id)
+        .collect();
+    assert_eq!(listed, vec![bot.clone()]);
+    // The last bot cannot be archived because a `direct` one is left.
+    assert!(agents::set_archived(&c, &bot, true).unwrap().is_err());
+
+    let b = workspaces::NewBranch {
+        branch: "fix-login".into(),
+        base_ref: "main".into(),
+        base_sha: "abc".into(),
+    };
+    workspaces::insert(&c, "wsp1", "prj1", "/home/u/site", None).unwrap();
+    workspaces::insert(&c, "wsp2", "prj1", "/wt/fix-login", Some(&b)).unwrap();
+    assert!(workspaces::insert(&c, "wsp3", "prj1", "/wt/fix-login", Some(&b)).is_err());
+    let kinds: Vec<bool> = workspaces::list(&c, "prj1")
+        .unwrap()
+        .iter()
+        .map(|w| w.worktree)
+        .collect();
+    assert_eq!(kinds, vec![false, true]);
+
+    threads::create_in(&c, "thr1", "agt_direct", Some("prj1"), "app").unwrap();
+    threads::create(&c, "thr2", &bot).unwrap();
+    assert!(workspaces::attach(&c, "thr1", "wsp2").unwrap());
+    assert!(!workspaces::attach(&c, "thr1", "wsp1").unwrap(), "for good");
+    assert_eq!(
+        workspaces::of_thread(&c, "thr1").unwrap().unwrap().branch,
+        Some("fix-login".into())
+    );
+    assert_eq!(workspaces::of_thread(&c, "thr2").unwrap(), None);
+    let page = threads::list_page(&c, None, 10).unwrap().items;
+    let t = page.iter().find(|t| t.id == "thr1").unwrap();
+    assert_eq!(
+        (t.branch.as_deref(), t.project_id.as_deref(), t.direct),
+        (Some("fix-login"), Some("prj1"), true)
+    );
+
+    // A removed folder leaves the list and frees its path; the thread still names it.
+    assert!(workspaces::set_removed(&c, "wsp2").unwrap());
+    assert_eq!(workspaces::list(&c, "prj1").unwrap().len(), 1);
+    assert!(
+        workspaces::of_thread(&c, "thr1")
+            .unwrap()
+            .unwrap()
+            .removed_at
+            .is_some()
+    );
+    workspaces::insert(&c, "wsp3", "prj1", "/wt/fix-login", Some(&b)).unwrap();
+    workspaces::set_trusted(&c, "prj1", true).unwrap();
+    assert!(workspaces::access(&c, "prj1").unwrap().unwrap().trusted);
+}

@@ -26,6 +26,7 @@ mod cli_turn;
 pub mod clis;
 pub mod connector;
 mod gate;
+pub mod git;
 pub mod grants;
 pub mod mcp;
 pub mod memory;
