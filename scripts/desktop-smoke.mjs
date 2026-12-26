@@ -9,7 +9,7 @@ import { writeFileSync } from "node:fs";
 
 const [app, shot, native] = process.argv.slice(2);
 if (!app || !shot) throw new Error("usage: desktop-smoke.mjs <app-binary> <screenshot.png> [native-driver]");
-const READY = 'nav a[href="#/providers"], input[autocomplete="new-password"]';
+const READY = '#main, input[autocomplete="new-password"]';
 const BASE = "http://127.0.0.1:4444";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
