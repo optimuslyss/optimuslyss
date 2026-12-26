@@ -194,7 +194,7 @@ export function ThreadList({ active }: { active?: string }) {
                       >
                         {(() => {
                           const agent = agentOf(core.agents, th.agent_id);
-                          return agent ? <AgentAvatar agent={agent} size={32} /> : null;
+                          return agent ? <AgentAvatar agent={agent} size={32} mood={th.pending_approvals ? "waiting" : th.busy ? "working" : "idle"} /> : null;
                         })()}
                         <span className="flex min-w-0 flex-1 flex-col">
                           <span className="truncate">{th.title}</span>

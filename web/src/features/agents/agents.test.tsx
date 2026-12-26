@@ -50,7 +50,7 @@ describe("agents: list, create, archive (design 5.1–5.3)", () => {
     await user.click(within(dialog).getByRole("button", { name: "Criar" }));
     await waitFor(() => expect(location.hash).toMatch(/#\/agents\/agt_\d+\/instructions$/));
     const created = mock.calls.find((c) => c.method === "agent.create")?.params as { name: string; icon: { id: string }; role: string };
-    expect(created).toMatchObject({ name: "revisora", role: "Programador", icon: { kind: "preset", id: "developer", color: "#3d8b37" } });
+    expect(created).toMatchObject({ name: "revisora", role: "Programador", icon: { kind: "preset", id: "developer", color: "#43b649" } });
     await waitFor(() => expect(screen.getByText("Agente revisora criado.")).toBeTruthy());
   });
 
@@ -131,10 +131,10 @@ describe("agents: profile and avatar (5.4, 5.4.1, 5.12)", () => {
     const dialog = await screen.findByRole("dialog", { name: "Avatar de Revisora" });
     const group = within(dialog).getByRole("radiogroup", { name: "Avatares" });
     expect(within(group).getAllByRole("radio")).toHaveLength(16);
-    expect(within(group).getByRole("radio", { name: "Revisão" })).toHaveProperty("checked", true);
+    expect(within(group).getByRole("radio", { name: "Cilindro" })).toHaveProperty("checked", true);
     for (const size of [64, 40, 32, 20]) expect(within(dialog).getByRole("img", { name: `Prévia em ${size} pixels` })).toBeTruthy();
     await expectAccessible(dialog);
-    await user.click(within(group).getByRole("radio", { name: "Segurança" }));
+    await user.click(within(group).getByRole("radio", { name: "Icosaedro" }));
     const hex = within(dialog).getByRole("textbox", { name: /Cor do avatar/ });
     await user.clear(hex);
     await user.type(hex, "#123abc{Enter}");

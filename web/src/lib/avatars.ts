@@ -1,27 +1,28 @@
 import type { AgentIcon } from "../api/bindings";
 
 /**
- * The 16 built-in avatars (design 6.3, `web/public/avatars/`): white figures on a transparent
- * background, painted with the agent's colour. `color` is the starting colour of a new agent
- * (plan §3.5); the user may pick any `#rrggbb`.
+ * The 16 built-in avatars (design M3 4.3, `web/public/avatars/`): white solids on a transparent
+ * background, painted with the agent's colour. The ids are the roles of the first set and are
+ * stored with each agent, so they stay; the names are the shapes. `color` is the starting colour
+ * of a new agent (plan §3.5); the user may pick any `#rrggbb`.
  */
 export const PRESETS = [
-  { id: "generalist", pt: "Generalista", en: "Generalist", color: "#0f8a8a" },
-  { id: "architect", pt: "Arquitetura", en: "Architecture", color: "#3b6fd4" },
-  { id: "developer", pt: "Programação", en: "Development", color: "#3d8b37" },
-  { id: "reviewer", pt: "Revisão", en: "Review", color: "#9b4dca" },
-  { id: "researcher", pt: "Pesquisa", en: "Research", color: "#6b7a8c" },
-  { id: "writer", pt: "Escrita", en: "Writing", color: "#c2408f" },
-  { id: "designer", pt: "Design", en: "Design", color: "#d64545" },
-  { id: "analyst", pt: "Análise de dados", en: "Data analysis", color: "#a0643c" },
-  { id: "tester", pt: "Testes", en: "Testing", color: "#3d8b37" },
-  { id: "coordinator", pt: "Coordenação", en: "Coordination", color: "#0f8a8a" },
-  { id: "translator", pt: "Tradução", en: "Translation", color: "#c2408f" },
-  { id: "support", pt: "Atendimento", en: "Support", color: "#d64545" },
-  { id: "security", pt: "Segurança", en: "Security", color: "#9b4dca" },
-  { id: "ops", pt: "Operações", en: "Operations", color: "#3b6fd4" },
-  { id: "teacher", pt: "Ensino", en: "Teaching", color: "#6b7a8c" },
-  { id: "assistant", pt: "Agenda", en: "Scheduling", color: "#0f8a8a" },
+  { id: "generalist", pt: "Esfera", en: "Sphere", color: "#14b8a6" },
+  { id: "architect", pt: "Octaedro", en: "Octahedron", color: "#4c7dff" },
+  { id: "developer", pt: "Cubo", en: "Cube", color: "#43b649" },
+  { id: "reviewer", pt: "Cilindro", en: "Cylinder", color: "#a463f2" },
+  { id: "researcher", pt: "Esfera cortada", en: "Split sphere", color: "#38a3d8" },
+  { id: "writer", pt: "Gota", en: "Drop", color: "#ef5da8" },
+  { id: "designer", pt: "Onda", en: "Wave", color: "#ff6b57" },
+  { id: "analyst", pt: "Prisma hexagonal", en: "Hexagonal prism", color: "#f59e2c" },
+  { id: "tester", pt: "Cápsula", en: "Capsule", color: "#43b649" },
+  { id: "coordinator", pt: "Toro", en: "Torus", color: "#14b8a6" },
+  { id: "translator", pt: "Esferas fundidas", en: "Melted spheres", color: "#ef5da8" },
+  { id: "support", pt: "Seixo", en: "Pebble", color: "#ff6b57" },
+  { id: "security", pt: "Icosaedro", en: "Icosahedron", color: "#a463f2" },
+  { id: "ops", pt: "Prisma torcido", en: "Twisted prism", color: "#4c7dff" },
+  { id: "teacher", pt: "Discos", en: "Discs", color: "#38a3d8" },
+  { id: "assistant", pt: "Arco e esfera", en: "Arch and sphere", color: "#14b8a6" },
 ] as const;
 
 export type PresetId = (typeof PRESETS)[number]["id"];

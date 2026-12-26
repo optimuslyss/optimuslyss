@@ -50,14 +50,14 @@ impl Icon {
 /// Starting colour of a built-in avatar (plan §3.5); any `#rrggbb` is accepted later.
 pub fn preset_color(id: &str) -> &'static str {
     match id {
-        "architect" | "ops" => "#3b6fd4",
-        "developer" | "tester" => "#3d8b37",
-        "reviewer" | "security" => "#9b4dca",
-        "researcher" | "teacher" => "#6b7a8c",
-        "writer" | "translator" => "#c2408f",
-        "designer" | "support" => "#d64545",
-        "analyst" => "#a0643c",
-        _ => "#0f8a8a",
+        "architect" | "ops" => "#4c7dff",
+        "developer" | "tester" => "#43b649",
+        "reviewer" | "security" => "#a463f2",
+        "researcher" | "teacher" => "#38a3d8",
+        "writer" | "translator" => "#ef5da8",
+        "designer" | "support" => "#ff6b57",
+        "analyst" => "#f59e2c",
+        _ => "#14b8a6",
     }
 }
 
@@ -876,11 +876,11 @@ mod tests {
         }));
         assert!(!ok(Icon::Preset {
             id: "Gen".into(),
-            color: "#0f8a8a".into()
+            color: "#14b8a6".into()
         }));
         assert!(!ok(Icon::Preset {
             id: "generalist".into(),
-            color: "0f8a8a".into()
+            color: "14b8a6".into()
         }));
         assert!(!ok(Icon::Preset {
             id: "generalist".into(),

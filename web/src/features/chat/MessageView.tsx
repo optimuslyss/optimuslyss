@@ -110,7 +110,7 @@ export function AgentMessage({
         <span className="flex min-w-0 items-center gap-1.5">
           {agent && (
             <>
-              <AgentAvatar agent={agent} size={20} />
+              <AgentAvatar agent={agent} size={24} mood={turn?.status === "waiting_approval" ? "waiting" : running ? "working" : "idle"} />
               <span className="font-medium text-foreground">{agent.name}</span>
             </>
           )}
