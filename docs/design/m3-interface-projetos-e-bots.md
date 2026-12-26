@@ -18,6 +18,7 @@ Referência de organização: a Orca (MIT), estudada pela captura e pela documen
    - **Projetos:** pasta ou repositório, com várias sessões em worktrees, usando direto um modelo conectado, sem precisar de bot.
    - **Bots:** grupos de bots ou um bot sozinho, em conversa que trabalha onde ele quiser, inclusive dentro de um projeto.
 4. Numa sessão de projeto: **conversa + arquivos alterados com diff**.
+5. **O agente faz commit no worktree**, com o `git` normal, sem ferramenta especial.
 
 **Fora deste desenho:** terminal, editor de código, navegador embutido, abas e painéis divididos, comentários em linha do diff, push e PR pelo app, app mobile.
 
@@ -31,6 +32,16 @@ Referência de organização: a Orca (MIT), estudada pela captura e pela documen
 |---|---|---|---|
 | A | A pasta é do bot (`m3-plano` §9.1 como está) | Menos código, mas a permissão vale para o bot inteiro: uma sessão mexe no worktree de outra | recusada |
 | **B** | **A pasta é da sessão** | Mexe nas permissões do núcleo e exige revisão de segurança; isola cada worktree e serve aos dois modos | **escolhida pelo Jean em 2026-12-26** |
+
+**Como o agente faz commit num worktree** (testado em 2026-12-26 num repositório descartável, com `bwrap`)
+
+| | Como é | Resultado do teste | |
+|---|---|---|---|
+| 1 | `git worktree`, com partes do `.git` do projeto graváveis | Commit passa, mas com erro de `packed-refs.lock` a cada vez; o rebase deixa o repositório preso num `cherry-pick`; apagar branch falha. O agente ainda consegue mover a `main` | recusada |
+| 2 | `git worktree`, com o `.git` inteiro gravável | Não testada: um comando do agente poderia apagar o histórico de todos os branches ou plantar um programa na configuração | recusada |
+| **3** | **Clone leve por sessão** (`git clone --shared`), e o app leva os commits ao projeto | Commit, amend, stash, merge, rebase e apagar branch sem erro; hook do projeto roda; `main`, configuração e objetos do projeto ficam fora do alcance | **escolhida (Atlas)** |
+
+A tela continua dizendo "worktree": é uma pasta própria com branch próprio. A diferença é que ela não aparece em `git worktree list`.
 
 **Como desenhar os bots:** 3D ao vivo (gasta memória e GPU em cada lista), imagens geradas por IA (difícil manter 16 iguais em luz e material) ou **imagens renderizadas no Blender por script** (peso igual ao de hoje, reproduzível, autoria nossa). Escolha do Atlas: Blender.
 
@@ -155,7 +166,7 @@ Quem    [ Modelo │ Bot │ Grupo ]   [ Claude Code · Sonnet ▾ ]
 
 ### 5.3 Configurações do projeto
 
-Nome, pasta, bots autorizados, "Confio neste projeto" (§6.4) e se o **modelo direto** pode rodar comandos. São os controles da aba Permissões do M2, sem a parte de pastas. Comandos começam desligados, como num bot novo (SRS §11.3); ao adicionar o projeto, o diálogo já oferece ligar. Um bot usa as próprias regras de comando.
+Nome, pasta, bots autorizados, "Confio neste projeto" (§6.4) e se o **modelo direto** pode rodar comandos. São os controles da aba Permissões do M2, sem a parte de pastas. Fora desse diálogo, comandos começam desligados, como num bot novo (SRS §11.3); ao adicionar o projeto, o diálogo traz "Pode rodar comandos e fazer commit" já marcado, e a confirmação nativa diz isso. Um bot usa as próprias regras de comando; se os comandos dele estiverem desligados, a sessão avisa que ele não faz commit e leva à permissão.
 
 ### 5.4 Conversa + alterações
 
@@ -172,6 +183,7 @@ Nome, pasta, bots autorizados, "Confio neste projeto" (§6.4) e se o **modelo di
 
 - A lista mostra o que mudou desde o ponto em que o branch saiu da base: commits, alterações não commitadas e arquivos novos. Na pasta do projeto, compara com o último commit.
 - Clicar no arquivo abre o diff ali mesmo, em uma coluna, com sinal `+`/`−` além da cor. Sem realce de sintaxe nesta versão, para não trazer dependência.
+- O cabeçalho do painel mostra os commits da sessão e se já chegaram ao projeto.
 - Atualiza quando o agente altera arquivo, no fim do turno e pelo botão ↻. Não há vigia de arquivos.
 - Arquivo binário ou diff acima de 2.000 linhas: mostra só a contagem e o caminho.
 - O painel abre e fecha pelo cabeçalho, e o estado é lembrado. Abaixo de 1400 px ele alterna com a conversa em vez de dividir a tela.
@@ -179,7 +191,7 @@ Nome, pasta, bots autorizados, "Confio neste projeto" (§6.4) e se o **modelo di
 
 ### 5.5 Apagar sessão
 
-Apagar a conversa e remover o worktree são escolhas separadas. O diálogo diz quantos arquivos não commitados e quantos commits fora da base existem. O padrão é **manter a pasta**. O branch nunca é apagado pelo app.
+Apagar a conversa e remover o worktree são escolhas separadas. O diálogo diz quantos arquivos não commitados e quantos commits fora da base existem. O padrão é **manter a pasta**. O diálogo também avisa se há commits que ainda não chegaram ao projeto. O branch do projeto nunca é apagado pelo app.
 
 ## 6. Entrega 3: o núcleo
 
@@ -187,7 +199,7 @@ Apagar a conversa e remover o worktree são escolhas separadas. O diálogo diz q
 
 Migration nova, `0005` (a `0004` já está na `main`):
 
-- **`workspaces`**: `id`, `project_id`, `kind` (`root` ou `worktree`), `path` (único entre as não removidas), `branch`, `base_ref`, `base_sha`, `created_at`, `removed_at`.
+- **`workspaces`**: `id`, `project_id`, `kind` (`root` ou `worktree`), `path` (único entre as não removidas), `branch`, `base_ref`, `base_sha`, `published_sha`, `created_at`, `removed_at`.
 - **`threads.workspace_id`**, nulo para as conversas de hoje. `threads.project_id` já existe.
 - **`agents.kind`** (`bot` ou `direct`). Cada projeto tem uma linha `direct`, invisível nas listas, sem persona, memória nem MCP. Ela existe porque `tasks`, aprovações, custo e auditoria apontam para um agente; assim "Sempre" numa sessão com modelo direto vale só naquele projeto.
 - `agent_projects` (criada na `0004`, ainda sem uso) passa a guardar que o dono autorizou aquele bot naquele projeto.
@@ -201,23 +213,29 @@ Migration nova, `0005` (a `0004` já está na `main`):
 5. A pasta de uma sessão não muda depois de criada. Remover worktree com turno rodando é recusado (`workspace_busy`).
 6. Aprovação e auditoria registram a sessão e a pasta.
 7. Conversa sem `workspace_id` se comporta exatamente como hoje.
+8. O agente faz commit, amend, merge e rebase no próprio worktree sem erro, e nenhum comando dele move outro branch nem grava no `.git` do projeto.
 
 Pontos do código que hoje usam `agent.workdir` num turno: `oly-core/src/chat.rs`, `cli_turn.rs` e, para MCP, `mcp.rs` (este continua com a pasta do bot). O `CoreToolHost` já recebe `work_dir` de fora.
 
 ### 6.3 Git
 
 - Usa o `git` instalado na máquina; não entra biblioteca nova. Sem git instalado, o projeto abre como pasta comum.
-- Todo comando do app roda no `oly-sandbox`, sem rede, com hooks, `fsmonitor`, diff externo e `textconv` desligados: a configuração de um repositório pode executar programas (A-06). Ler alterações abre o `.git` só para leitura.
-- Worktrees em `~/optimuslyss/worktrees/<projeto>/<nome>`, fora da pasta de dados do app, que é negada aos agentes.
-- O nome do branch é validado pelo próprio git e nunca começa com `-`. A base é uma referência local; o app não faz `fetch`. Arquivos do Git LFS vêm só como ponteiro e submódulos não são baixados.
+- **Criar:** clone leve em `~/optimuslyss/worktrees/<projeto>/<nome>`, fora da pasta de dados do app, que é negada aos agentes. Os objetos são compartilhados com o projeto, só para leitura (no teste, 140 KB por sessão num repositório de 29 MB). O `origin` aponta para o endereço real, e os hooks do projeto são copiados. Uma referência em `refs/optimuslyss/` segura os commits da base, para o `git gc` do projeto não apagar o que a sessão usa.
+- **Commit do agente:** pelo `git` do terminal dele. Nome e e-mail vêm da configuração do dono, passados por variável de ambiente. Os hooks rodam dentro do isolamento da sessão. O commit sai sem assinatura GPG ou SSH, porque os agentes não alcançam as chaves.
+- **Levar ao projeto:** no fim de cada turno, o app traz o branch da sessão para o repositório do projeto. Só sobrescreve se o branch ainda estiver onde o app deixou (`published_sha`). Se alguém o moveu, ou se ele está aberto na pasta do projeto, o git recusa: nada se perde e o painel explica o que fazer.
+- **Pasta do projeto** (sessão sem worktree): o commit vai direto para o `.git` dela, como em qualquer pasta liberada do M2.
+- Os comandos do próprio app rodam no `oly-sandbox`, sem rede, com hooks, `fsmonitor`, diff externo e `textconv` desligados: a configuração de um repositório pode executar programas (A-06).
+- O nome do branch é validado pelo próprio git e nunca começa com `-`. A base é uma referência local. Arquivos do Git LFS vêm só como ponteiro e submódulos não são baixados.
 - Nomes de arquivo e conteúdo do diff são dados não confiáveis: texto puro na tela, com caracteres de controle e de direção visíveis.
+- A testar na construção: o mesmo roteiro sob o Landlock do app (o teste foi com `bwrap`), repositório `shallow` e Windows.
 
 ### 6.4 Segurança: o que muda
 
 - **Repositório é conteúdo de fora.** O M2 trata a pasta de trabalho do bot como limpa; numa sessão de projeto ela conta como não confiável. Efeito: depois de ler o repositório, todo comando pede confirmação, e "Sempre" não se aplica.
 - **"Confio neste projeto"**, desligado por padrão e com confirmação nativa, trata o conteúdo da pasta como limpo e devolve o "Sempre". Vale para modelos por API e locais. Nas sessões por CLI todo comando continua pedindo, porque o app não vê o que o CLI leu (`m3-plano` §6.1).
 - **Configuração do Claude dentro do repositório.** Hoje o turno usa `--setting-sources project,local` (Q8), e a pasta é do próprio bot. Num repositório, isso carregaria hooks e permissões escritos por terceiros: os hooks rodariam sem passar pelo cartão. A sessão de projeto precisa passar `disableAllHooks: true` em `--settings` e impedir que o `permissions.allow` do repositório libere ferramenta sem perguntar. Teste com um repositório armadilha. Codex, OpenCode e agy: mesma verificação na fatia de cada um.
-- **O `.git` é compartilhado.** Num worktree, objetos, branches, hooks e configuração ficam no repositório principal. O agente lê, mas não escreve ali; por isso ele não consegue fazer commit num worktree (pergunta 1 da seção 8).
+- **Commit sem cartão.** Num worktree, `git add` e `git commit` não pedem confirmação quando o isolamento é total. O commit fica na pasta da sessão, e um hook só alcança o que o agente já pode alterar, sem rede. Com isolamento parcial, ou na pasta do projeto, pede como qualquer comando. A regra vale também para o pedido que chega dos CLIs e precisa do aval da revisão de segurança.
+- **Push fica de fora:** exige rede e as credenciais do dono, que são negadas aos agentes.
 
 ### 6.5 Comandos
 
@@ -229,18 +247,18 @@ Pontos do código que hoje usam `agent.workdir` num turno: `oly-core/src/chat.rs
 - Num projeto, o grupo inteiro trabalha no worktree da sessão. Tarefas que alteram arquivos entram em **fila, uma por vez por pasta**; tarefas marcadas como só leitura rodam em paralelo, com a pasta aberta só para leitura.
 - Fora de projeto, cada membro usa a própria pasta, como no plano.
 
-## 8. Pergunta em aberto
+## 8. Perguntas em aberto
 
-1. **Quem faz o commit num worktree?** Proposta: um botão **Commit** no painel de alterações, com campo de mensagem, executado pelo app depois do clique do Jean. Os hooks do repositório não rodam nesse commit, e a tela avisa. Push e PR continuam fora do app. Alternativa: sem commit no app; o painel só abre a pasta do worktree, e o commit é feito no terminal ou no editor.
+Nenhuma. O commit pelo agente foi decidido pelo Jean em 2026-12-26.
 
 ## 9. Pronto quando
 
 - **1a:** os 5 temas funcionam com Sistema, Claro e Escuro, sem piscar ao abrir; o teste de contraste passa; quem já usava o app vê o tema de antes.
 - **1b:** folha aprovada pelo Jean; tamanhos dentro do limite; bots existentes com a mesma cor.
 - **2:** os dois modos, a nova sessão e o painel funcionam com dados simulados, por teclado e com `axe` limpo; textos em pt-BR e en.
-- **3:** as 7 regras da §6.2 e o repositório armadilha com teste automatizado; revisão de segurança sem achado alto; memória ociosa medida contra a meta.
+- **3:** as 8 regras da §6.2 e o repositório armadilha com teste automatizado; revisão de segurança sem achado alto; memória ociosa medida contra a meta.
 - **4:** grupo com três bots conclui uma tarefa num worktree sem dois membros escreverem ao mesmo tempo.
-- **Demo:** dois worktrees do mesmo projeto trabalhando em paralelo, um com o Claude direto e outro com um bot, cada painel mostrando só as próprias alterações.
+- **Demo:** dois worktrees do mesmo projeto trabalhando em paralelo, um com o Claude direto e outro com um bot, cada um fazendo os próprios commits, que aparecem no repositório do projeto, e cada painel mostrando só as próprias alterações.
 
 ## 10. Decisões do Atlas, para conferir
 
@@ -248,6 +266,7 @@ Pontos do código que hoje usam `agent.workdir` num turno: `oly-core/src/chat.rs
 - Os modos substituem o título "Conversas" na lista; o rail continua com Agentes, Provedores, MCP, Custos e Configurações.
 - Dentro de um projeto, as outras pastas liberadas ao bot não valem.
 - Projeto começa como não confiável, então pede mais confirmações.
-- Worktrees em `~/optimuslyss/worktrees`; o app nunca apaga branch.
+- Worktree feito como clone leve, em `~/optimuslyss/worktrees`; o app nunca apaga branch do projeto.
+- `git add` e `git commit` sem cartão num worktree com isolamento total.
 - Diff em uma coluna, sem realce de sintaxe.
 - Membros de um grupo que escrevem entram em fila.
