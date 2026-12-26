@@ -73,6 +73,9 @@ export function BotEyes({ id, mood = "idle", small }: { id: string; mood?: Mood;
   );
 }
 
+/** How many `data-look` directions index.css has. */
+export const GLANCES = 6;
+
 let mounted = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -96,10 +99,10 @@ function tick() {
   if (Math.random() < 0.55) {
     el.classList.add("is-blinking");
     setTimeout(() => el.classList.remove("is-blinking"), 130);
+  } else if (Math.random() < 0.6) {
+    // The directions live in index.css: writing them as inline style here made WebKitGTK grow 1.5 MiB a minute.
+    el.dataset.look = String(Math.floor(Math.random() * GLANCES));
   } else {
-    const away = Math.random() < 0.6;
-    el.style.setProperty("--look-x", away ? `${(Math.random() - 0.5) * 6}px` : "0px");
-    // Hardly up: a pupil must not cross the lid of a sleepy eye.
-    el.style.setProperty("--look-y", away ? `${Math.random() * 2.6 - 0.6}px` : "0px");
+    delete el.dataset.look;
   }
 }

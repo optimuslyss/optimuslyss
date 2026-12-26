@@ -10,3 +10,10 @@ it("the built-in avatars are all there and light", () => {
   expect(Math.max(...sizes)).toBeLessThanOrEqual(8 * 1024);
   expect(sizes.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(80 * 1024);
 });
+
+it("every glance of the bot eyes has its direction in index.css", () => {
+  const glances = Number(/GLANCES = (\d+)/.exec(readFileSync("src/components/bot-eyes.tsx", "utf8"))?.[1]);
+  const looks = [...readFileSync("src/index.css", "utf8").matchAll(/data-look="(\d+)"\] \.bot-pupil/g)].map((m) => Number(m[1]));
+  expect(glances).toBeGreaterThan(0);
+  expect(looks).toEqual(Array.from({ length: glances }, (_, i) => i));
+});
