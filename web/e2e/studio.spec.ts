@@ -59,6 +59,8 @@ test("studio: migration, a new agent's own folder, instructions edited outside, 
   await page.getByRole("tab", { name: /^Instruções/ }).click();
   const editor = page.getByRole("textbox", { name: "Instruções (AGENTS.md)" });
   const outline = page.getByRole("button", { name: "Começar com um roteiro" });
+  // `isVisible` does not wait: let the tab settle on one of the two first.
+  await expect(editor.or(outline)).toBeVisible();
   if (await outline.isVisible()) await outline.click();
   await editor.fill("Responda sempre em tópicos.\n");
   await page.getByRole("button", { name: "Salvar" }).click();
