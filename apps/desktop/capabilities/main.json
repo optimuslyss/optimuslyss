@@ -66,6 +66,12 @@
     "allow-provider-cli-connect",
     "allow-provider-cli-verify",
     "allow-provider-cli-login-start",
+    "allow-project-create",
+    "allow-project-update",
+    "allow-project-archive",
+    "allow-project-get",
+    "allow-project-list",
+    "allow-project-agents-set",
     "allow-app-subscribe"
   ]
 }

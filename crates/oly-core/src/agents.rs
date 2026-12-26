@@ -127,7 +127,7 @@ pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 /// `~/…` when under the home folder.
-pub(crate) fn tilde(path: &str) -> String {
+pub fn tilde(path: &str) -> String {
     match std::env::var_os("HOME").map(PathBuf::from) {
         Some(home) if !home.as_os_str().is_empty() => match Path::new(path).strip_prefix(&home) {
             Ok(rest) if rest.as_os_str().is_empty() => "~".into(),

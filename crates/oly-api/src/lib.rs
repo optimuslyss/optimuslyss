@@ -19,6 +19,7 @@ mod audit;
 mod chat;
 mod mcp;
 mod memory;
+mod project;
 mod provider;
 mod usage;
 mod vault;
@@ -35,6 +36,7 @@ pub use oly_core::Core;
 pub use oly_domain::ApiError;
 pub use oly_domain::events::*;
 pub use oly_domain::policy::*;
+pub use project::*;
 pub use provider::*;
 pub use usage::*;
 pub use vault::*;
@@ -268,6 +270,12 @@ catalog! {
         "provider.cli_connect" => provider_cli_connect(CliConnectParams) -> Provider;
         "provider.cli_verify" => provider_cli_verify(ProviderRef) -> Provider;
         "provider.cli_login_start" => provider_cli_login_start(ProviderRef) -> CliLoginStarted;
+        "project.create" => project_create(ProjectCreateParams) -> Project;
+        "project.update" => project_update(ProjectUpdateParams) -> Project;
+        "project.archive" => project_archive(ProjectArchiveParams) -> Project;
+        "project.get" => project_get(ProjectRef) -> Project;
+        "project.list" => project_list(Empty) -> ProjectList;
+        "project.agents_set" => project_agents_set(ProjectAgentsSetParams) -> Project;
     }
     streams {
         "app.subscribe" => app_subscribe(SubscribeParams) -> Subscription;

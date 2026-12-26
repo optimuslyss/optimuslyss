@@ -1204,6 +1204,65 @@ export type Price = {
 	cache_write: number | null,
 };
 
+/**
+ *  A project: a folder and the bots the owner authorised in it, with what
+ *  waits for the owner.
+ */
+export type Project = {
+	id: string,
+	name: string,
+	description: string | null,
+	/**  Canonical folder, `~` for the home. */
+	root_path: string,
+	created_at: string,
+	archived_at: string | null,
+	/**  Bots authorised in it (`project.agents_set`). */
+	agent_ids: string[],
+	active_tasks: number,
+	pending_approvals: number,
+	/**  Failed in the last 24 hours. */
+	failed_tasks: number,
+};
+
+export type ProjectAgentsSetParams = {
+	project_id: string,
+	/**  The whole list of authorised bots; it grants no folder. */
+	agent_ids: string[],
+};
+
+export type ProjectArchiveParams = {
+	project_id: string,
+	/**  `false` restores it. */
+	archived: boolean,
+};
+
+export type ProjectCreateParams = {
+	/**  1 to 80 characters. */
+	name: string,
+	/**  Up to 2,000 characters. */
+	description: string | null,
+	/**
+	 *  An existing folder (`app.pick_folder`). Never the home folder, `/` or
+	 *  a folder holding app data or credentials: `project_folder_denied`.
+	 */
+	root_path: string,
+};
+
+export type ProjectList = {
+	/**  Active first, then by name. */
+	projects: Project[],
+};
+
+export type ProjectRef = {
+	project_id: string,
+};
+
+export type ProjectUpdateParams = {
+	project_id: string,
+	name: string,
+	description: string | null,
+};
+
 /**  A configured provider. Never carries the key, only its last 4 characters. */
 export type Provider = {
 	id: string,
@@ -1711,6 +1770,12 @@ export function commands(t: Transport) {
     providerCliConnect: (params: CliConnectParams) => t.call<Provider>("provider.cli_connect", "provider_cli_connect", params),
     providerCliVerify: (params: ProviderRef) => t.call<Provider>("provider.cli_verify", "provider_cli_verify", params),
     providerCliLoginStart: (params: ProviderRef) => t.call<CliLoginStarted>("provider.cli_login_start", "provider_cli_login_start", params),
+    projectCreate: (params: ProjectCreateParams) => t.call<Project>("project.create", "project_create", params),
+    projectUpdate: (params: ProjectUpdateParams) => t.call<Project>("project.update", "project_update", params),
+    projectArchive: (params: ProjectArchiveParams) => t.call<Project>("project.archive", "project_archive", params),
+    projectGet: (params: ProjectRef) => t.call<Project>("project.get", "project_get", params),
+    projectList: (params: Empty) => t.call<ProjectList>("project.list", "project_list", params),
+    projectAgentsSet: (params: ProjectAgentsSetParams) => t.call<Project>("project.agents_set", "project_agents_set", params),
     appSubscribe: (params: SubscribeParams, onEvent: (event: CoreEvent) => void) => t.stream<Subscription>("app.subscribe", "app_subscribe", params, onEvent),
   };
 }

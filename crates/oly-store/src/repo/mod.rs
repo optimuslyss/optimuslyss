@@ -22,6 +22,7 @@ pub mod instance;
 pub mod mcp;
 pub mod memory;
 pub mod messages;
+pub mod projects;
 pub mod providers;
 pub mod secrets;
 pub mod settings;
