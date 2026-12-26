@@ -1,6 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type {
   AddApiKeyParams,
+  SlotUsage,
+  TaskStatus,
+  Vendor,
   Agent,
   Approval,
   ApiError,
@@ -34,12 +37,18 @@ export const TOPICS = [
   "mcp.log",
   "memory.changed",
   "thread.context",
+  "slot.usage",
 ];
 const BOOT_TIMEOUT_MS = 10_000;
 
 export function asApiError(e: unknown): ApiError {
   if (e && typeof e === "object" && "code" in e && "message_key" in e) return e as ApiError;
   return { code: "unknown", message_key: "errors.unknown", params: {}, retryable: true };
+}
+
+/** A turn not finished yet: running, or waiting for an approval, a slot or the quota. */
+export function isActive(status: TaskStatus | undefined | null) {
+  return status === "running" || status === "queued" || status === "waiting_approval" || status === "waiting_slot" || status === "waiting_quota";
 }
 
 export type Boot = { phase: "connecting" } | { phase: "failed"; code: string } | { phase: "ready" };
@@ -68,6 +77,10 @@ export type Core = {
   pending: Approval[];
   /** Approvals seen in this session (requested, decided, listed), by id. */
   approvals: Record<string, Approval>;
+  /** Running, limit and waiting agents per subscription (`slot.usage`, HUB-06). */
+  slots: Partial<Record<Vendor, SlotUsage>>;
+  /** Latest status of each task seen in this session (waiting states show while they last). */
+  taskStatus: Record<string, TaskStatus>;
   start: () => void;
   setVault: (v: VaultStatus) => void;
   reloadProviders: () => Promise<Provider[]>;
@@ -152,6 +165,8 @@ export function CoreProvider({ api, children }: { api: Api; children: ReactNode 
   const [agents, setAgents] = useState<Agent[]>();
   const [agentsError, setAgentsError] = useState<ApiError>();
   const [approvals, setApprovals] = useState<Record<string, Approval>>({});
+  const [slots, setSlots] = useState<Partial<Record<Vendor, SlotUsage>>>({});
+  const [taskStatus, setTaskStatus] = useState<Record<string, TaskStatus>>({});
   const modelsRef = useRef(models);
   useEffect(() => {
     modelsRef.current = models;
@@ -340,7 +355,12 @@ export function CoreProvider({ api, children }: { api: Api; children: ReactNode 
         if (d.kind === "provider_status") {
           setProviders((list) => list?.map((p) => (p.id === d.provider_id ? { ...p, status: d.status, status_detail: d.detail } : p)));
           if (d.status === "connected" && !modelsRef.current[d.provider_id]) void loadModels(d.provider_id);
-        } else if (d.kind === "task_updated" && d.status !== "running" && d.status !== "queued" && d.status !== "waiting_approval") {
+        } else if (d.kind === "slot_usage") {
+          setSlots((m) => ({ ...m, [d.vendor]: d }));
+        } else if (d.kind === "task_updated" && isActive(d.status)) {
+          setTaskStatus((m) => ({ ...m, [d.task_id]: d.status }));
+        } else if (d.kind === "task_updated") {
+          setTaskStatus((m) => ({ ...m, [d.task_id]: d.status }));
           void reloadThreads();
           bus.forget(`task.stream:${d.task_id}`);
           // A reply on screen cleans up after reloading its history; nobody else will.
@@ -390,6 +410,8 @@ export function CoreProvider({ api, children }: { api: Api; children: ReactNode 
       .filter((a) => a.status === "pending")
       .sort((a, b) => a.requested_at.localeCompare(b.requested_at)),
     approvals,
+    slots,
+    taskStatus,
     start: () => void start(),
     setVault,
     reloadProviders,

@@ -25,6 +25,7 @@ mod chat;
 mod cli_turn;
 pub mod clis;
 pub mod connector;
+mod gate;
 pub mod grants;
 pub mod mcp;
 pub mod memory;
@@ -139,6 +140,8 @@ pub struct Core {
     mcp: std::sync::OnceLock<oly_agents::mcp::McpManager>,
     /// The loopback MCP bridge for the agent CLIs, started with the first CLI turn (M3).
     bridge: tokio::sync::OnceCell<oly_agents::bridge::Bridge>,
+    /// Running and waiting agents per subscription (SRS §8.3).
+    slots: gate::Slots,
 }
 
 impl Core {
@@ -200,6 +203,7 @@ impl Core {
             waiters: Mutex::default(),
             mcp: std::sync::OnceLock::new(),
             bridge: tokio::sync::OnceCell::new(),
+            slots: Default::default(),
         });
         let _ = core.mcp.set(mcp::manager(Arc::downgrade(&core)));
         // Servers started "always" come up once the vault opens (here or on unlock).

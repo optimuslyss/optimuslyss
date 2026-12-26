@@ -30,7 +30,10 @@ export function ModelPicker({
   disabled,
   agentDefault,
   side = "top",
+  noCli,
 }: {
+  /** Leave out the agent CLIs: the utility model is never one (SRS §8.1). */
+  noCli?: boolean;
   value: ModelRef | null;
   /** The agent's default model, labelled "padrão do agente" (design 5.10.1). */
   agentDefault?: ModelRef | null;
@@ -65,7 +68,7 @@ export function ModelPicker({
             <Command.Input placeholder={t("chat.model.search")} aria-label={t("chat.model.search")} className="h-10 border-b border-border bg-transparent px-3 outline-none" />
             <Command.List className="max-h-80 overflow-y-auto p-1">
               <Command.Empty className="px-2 py-3 text-muted">{t("chat.model.empty")}</Command.Empty>
-              {(core.providers ?? []).map((p) => {
+              {(core.providers ?? []).filter((p) => !noCli || p.kind !== "cli").map((p) => {
                 const list = core.models[p.id];
                 const models = list && "models" in list ? list.models : [];
                 return (

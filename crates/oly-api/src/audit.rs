@@ -124,6 +124,8 @@ pub struct Settings {
     pub utility_model: Option<ModelRef>,
     /// 30 to 365 days; default 180 (SRS §5).
     pub audit_retention_days: u32,
+    /// Agents running at once on one subscription, 1 to 8; default 2 (HUB-06).
+    pub cli_slots: u32,
 }
 
 /// `audit.query`.
@@ -204,6 +206,7 @@ pub async fn settings_get(ctx: &CallContext, _p: Empty) -> Result<Settings, ApiE
     Ok(Settings {
         utility_model: s.utility_model,
         audit_retention_days: s.audit_retention_days,
+        cli_slots: s.cli_slots,
     })
 }
 
@@ -215,10 +218,12 @@ pub async fn settings_update(ctx: &CallContext, p: Settings) -> Result<Settings,
         .settings_update(oly_core::app::AppSettings {
             utility_model: p.utility_model,
             audit_retention_days: p.audit_retention_days,
+            cli_slots: p.cli_slots,
         })
         .await?;
     Ok(Settings {
         utility_model: s.utility_model,
         audit_retention_days: s.audit_retention_days,
+        cli_slots: s.cli_slots,
     })
 }

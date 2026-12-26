@@ -145,14 +145,8 @@ impl Core {
         let text = self.redactor.redact(&text);
         let saved_text = text.clone();
         let p = self.provider(&model.provider_id).await?;
-        // A CLI runs only once it says it is logged in and its binary passed (HUB-03).
-        if p.kind == ProviderKind::Cli && p.status != ProviderStatus::Connected {
-            let code = p
-                .status_detail
-                .clone()
-                .unwrap_or_else(|| "cli_logged_out".into());
-            return Err(ApiError::new(&code));
-        }
+        // The policy gate (§8.5): a chat is the owner's, on the desktop.
+        self.gate(&p, crate::gate::OWNER, crate::gate::DESKTOP)?;
         match p.status {
             ProviderStatus::Detected => return Err(ApiError::new("local_unconfirmed")),
             ProviderStatus::KeyLost => return Err(ApiError::new("key_lost")),
@@ -435,7 +429,25 @@ impl Core {
     ) {
         let topic = format!("task.stream:{}", sent.task_id);
         let p = self.provider(&model.provider_id).await;
+        // A slot of the subscription first; waiting for it can be cancelled (§8.3).
+        let slot = match &p {
+            Ok(pp) => {
+                self.acquire_slot(pp, (&sent.task_id, &sent.thread_id), &token)
+                    .await
+            }
+            Err(_) => Some(None),
+        };
         let outcome = match &p {
+            _ if slot.is_none() => Ok(AgentOutcome {
+                rounds: vec![],
+                text: String::new(),
+                reasoning: String::new(),
+                usage: None,
+                steps: vec![],
+                end: AgentEnd::Turn(TurnEnd::Cancelled),
+                tainted: false,
+                duration: std::time::Duration::ZERO,
+            }),
             Ok(p) if p.kind == ProviderKind::Cli => {
                 self.stream_cli_turn(p, &sent, &model, &token, &topic).await
             }

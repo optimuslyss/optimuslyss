@@ -53,6 +53,18 @@ pub enum EventData {
     MemoryChanged(MemoryChange),
     /// Topic `thread.context`: window use after each turn, and compactions (C-10).
     ThreadContext(ThreadContext),
+    /// M3: agents running on a subscription and waiting for a slot (HUB-06).
+    SlotUsage(SlotUsage),
+}
+
+/// `slot.usage`: how many agents run on one subscription, its limit, and how
+/// many wait (SRS §8.3, HUB-06).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct SlotUsage {
+    pub vendor: crate::Vendor,
+    pub running: u32,
+    pub limit: u32,
+    pub queued: u32,
 }
 
 /// State of the instance's master key (SRS ADR-08, threat model M1 S-01).
@@ -173,6 +185,10 @@ pub enum TaskStatus {
     Running,
     /// A tool call waits for `approval.decide` (M2).
     WaitingApproval,
+    /// All the slots of its subscription are taken: it waits its turn (M3, §8.3).
+    WaitingSlot,
+    /// The subscription's quota ran out: it waits for the reset (M3, §8.3 rule 4).
+    WaitingQuota,
     Done,
     Failed,
     Cancelled,

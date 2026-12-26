@@ -675,4 +675,7 @@ export const en: Record<MessageKey, string> = {
   "errors.cli_stalled": "The CLI did not answer for 30 minutes and was stopped.",
   "errors.cli_not_supported_yet": "This CLI cannot chat through the app yet. For now, only Claude Code.",
   "errors.waiting_quota": "The subscription quota ran out. The app waits for it to reset and never switches accounts.",
+  "chat.msg.waitingSlot": "Queued: the {{vendor}} subscription already has {{limit}} agents working. It starts as soon as one finishes.",
+  "settings.cliSlots.label": "Agents at once per subscription",
+  "settings.cliSlots.hint": "Applies to each CLI subscription (Claude Code, Codex...). Above it, requests wait in the queue.",
 };

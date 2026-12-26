@@ -2,7 +2,7 @@ import { lazy, memo, Suspense, useEffect, useState, type ReactNode } from "react
 import * as Pop from "@radix-ui/react-popover";
 import { Check, CircleStop, Copy, Info, TriangleAlert } from "lucide-react";
 import type { Agent, ApiError, Message, ModelRef, ReasoningEffort, Turn } from "../../api/bindings";
-import { findModel, useCore } from "../../core/core";
+import { findModel, isActive, useCore } from "../../core/core";
 import { useLive } from "../../core/stream";
 import { errorText, useT, type MessageKey, type T } from "../../i18n";
 import { fmtMoney, fmtTime, fmtTokens } from "../../lib/format";
@@ -75,7 +75,8 @@ export function AgentMessage({
   const core = useCore();
   const name = useModelName();
   const turn = message.turn;
-  const running = turn?.status === "running" || turn?.status === "queued" || turn?.status === "waiting_approval";
+  const status = (turn && core.taskStatus[turn.task_id]) ?? turn?.status;
+  const running = isActive(status);
   const live = useLive(core.streams, running ? turn?.task_id : undefined);
   const [slow, setSlow] = useState(false);
   const found = findModel(core, turn?.model);
@@ -129,7 +130,12 @@ export function AgentMessage({
         </details>
       )}
       <ToolSteps steps={steps} agent={agent} approvals={core.approvals} announce={announce} />
-      {waiting && (
+      {waiting && status === "waiting_slot" && (
+        <p className="text-muted" role="status">
+          {t("chat.msg.waitingSlot", { vendor, limit: String((found?.provider && core.slots[found.provider.vendor]?.limit) ?? "") })}
+        </p>
+      )}
+      {waiting && status !== "waiting_slot" && (
         <p className="text-muted">
           {t("chat.msg.thinking")}{" "}
           <span aria-hidden>
