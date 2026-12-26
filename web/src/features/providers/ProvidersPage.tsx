@@ -172,7 +172,7 @@ function ProviderDetail({ provider: p }: { provider: Provider }) {
               {t("vault.repaste")}
             </Button>
           ) : (
-            <Button variant="primary" disabled={cli || !isUsable(p) || !first} onClick={() => first && startChatWith({ provider_id: p.id, model_id: first.id })}>
+            <Button variant="primary" disabled={!isUsable(p) || !first} onClick={() => first && startChatWith({ provider_id: p.id, model_id: first.id })}>
               {t("providers.detail.startChat")}
             </Button>
           )}

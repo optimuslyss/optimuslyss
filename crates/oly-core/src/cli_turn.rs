@@ -1,0 +1,601 @@
+//! A conversation turn run by an agent CLI (m3-plano §6): Claude Code first.
+//!
+//! The CLI runs its own loop with its own tools inside the sandbox; the core
+//! turns its events into the same stream, steps, usage and transcript as the
+//! native runtime. The CLI reaches the app only through the loopback bridge:
+//! the agent's memory and MCP tools, and `oly_permission`, which puts the
+//! CLI's own risky tools through the same policy, card and audit (decide only).
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
+
+use futures_util::future::BoxFuture;
+use oly_agents::bridge::{Bridge, BridgeHost};
+use oly_agents::cli::run::{CliProcess, RunEnd, run_lines};
+use oly_agents::cli::{AgentEvent, StopKind, claude, detect};
+use oly_agents::native::{AgentEnd, AgentOutcome, TurnEnd, tool_step};
+use oly_agents::tools::{Provenance, StepInfo, ToolHost, ToolOutput, TurnFlags};
+use oly_domain::events::{EventData, StreamBatch, StreamDelta, StreamKind, ToolStatus, ToolStep};
+use oly_domain::{ApiError, CliIntegrity, ModelRef, TokenUsage, Vendor};
+use oly_providers::{ToolCall, ToolSpec};
+use oly_store::repo::{cli_runtimes, threads};
+use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
+
+use crate::chat::Sent;
+use crate::tool_host::CoreToolHost;
+use crate::{Core, now_iso, store_err};
+
+/// Claude's tools that only touch its own state: never asked.
+const CLAUDE_INTERNAL: &[&str] = &[
+    "Task",
+    "TodoWrite",
+    "ExitPlanMode",
+    "BashOutput",
+    "KillShell",
+    "KillBash",
+];
+/// Claude's tools that bring outside content in: allowed, and the turn is tainted.
+const CLAUDE_WEB: &[&str] = &["WebFetch", "WebSearch"];
+
+/// Claude's tool call in the shape of the app's own tool, when there is one,
+/// so the step, the card and the policy read it as they read `fs_*` and
+/// `shell_run`. Anything else keeps its name.
+pub(crate) fn claude_call(id: &str, name: &str, input: &Value) -> ToolCall {
+    let s = |k: &str| {
+        input
+            .get(k)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let mapped = match name {
+        "Read" | "NotebookRead" => Some(("fs_read", json!({"path": s("file_path")}))),
+        "LS" | "Glob" => Some(("fs_list", json!({"path": s("path")}))),
+        "Grep" => Some((
+            "fs_search",
+            json!({"query": s("pattern"), "path": s("path")}),
+        )),
+        "Write" => Some((
+            "fs_write",
+            json!({"path": s("file_path"), "content": s("content")}),
+        )),
+        "Edit" => Some((
+            "fs_edit",
+            json!({"path": s("file_path"), "old": s("old_string"), "new": s("new_string")}),
+        )),
+        // Claude's shell has the network its process has.
+        "Bash" => Some((
+            "shell_run",
+            json!({"argv": ["sh", "-c", s("command")], "network": true, "reason": s("description")}),
+        )),
+        _ => None,
+    };
+    let (name, input) = mapped
+        .map(|(n, mut v)| {
+            // An empty path means "the work folder" to the app's tools.
+            if v.get("path").is_some_and(|p| p == "") {
+                v.as_object_mut().map(|o| o.remove("path"));
+            }
+            (n.to_owned(), v)
+        })
+        .unwrap_or_else(|| (name.to_owned(), input.clone()));
+    ToolCall {
+        id: id.to_owned(),
+        name,
+        input: Ok(input),
+        state: None,
+    }
+}
+
+/// What answers one CLI session through the bridge.
+pub(crate) struct CliBridgeHost {
+    pub host: Arc<CoreToolHost>,
+    pub tainted: AtomicBool,
+    pub cancel: CancellationToken,
+}
+
+fn answer(text: String, is_error: bool) -> ToolOutput {
+    ToolOutput {
+        text,
+        is_error,
+        provenance: Provenance::Policy,
+        taints: false,
+        info: StepInfo::default(),
+    }
+}
+
+impl CliBridgeHost {
+    fn flags(&self) -> TurnFlags {
+        TurnFlags {
+            tainted: self.tainted.load(Ordering::SeqCst),
+        }
+    }
+
+    /// Claude's permission prompt (`--permission-prompt-tool`).
+    async fn permission(&self, call: ToolCall) -> ToolOutput {
+        let input = call.input.clone().unwrap_or_default();
+        let tool = input["tool_name"].as_str().unwrap_or_default().to_owned();
+        let args = input.get("input").cloned().unwrap_or_default();
+        let id = input["tool_use_id"]
+            .as_str()
+            .map(str::to_owned)
+            .unwrap_or_else(|| call.id.clone());
+        let deny = |why: &str| answer(claude::permission_answer(false, &args, why), false);
+        let allow = || answer(claude::permission_answer(true, &args, ""), false);
+        if CLAUDE_INTERNAL.contains(&tool.as_str())
+            || tool.starts_with(&format!("mcp__{}__", oly_agents::bridge::SERVER_NAME))
+        {
+            return allow();
+        }
+        if CLAUDE_WEB.contains(&tool.as_str()) {
+            self.tainted.store(true, Ordering::SeqCst);
+            return allow();
+        }
+        let calls: Vec<ToolCall> = if tool == "MultiEdit" {
+            let path = args["file_path"].clone();
+            args["edits"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .enumerate()
+                .map(|(i, e)| {
+                    let one = json!({"file_path": path, "old_string": e["old_string"], "new_string": e["new_string"]});
+                    claude_call(&format!("{id}#{i}"), "Edit", &one)
+                })
+                .collect()
+        } else {
+            vec![claude_call(&id, &tool, &args)]
+        };
+        if calls.is_empty()
+            || calls
+                .iter()
+                .any(|c| !c.name.starts_with("fs_") && c.name != "shell_run")
+        {
+            return deny("not_allowed: this tool is not available here");
+        }
+        for c in &calls {
+            let out = self.host.permit(c, self.flags(), &self.cancel).await;
+            if out.is_error {
+                return deny(&out.text);
+            }
+        }
+        allow()
+    }
+}
+
+impl BridgeHost for CliBridgeHost {
+    fn specs(&self) -> Vec<ToolSpec> {
+        let mut specs: Vec<ToolSpec> = self
+            .host
+            .specs()
+            .into_iter()
+            // The CLI has its own file and shell tools, inside its sandbox.
+            .filter(|s| !s.name.starts_with("fs_") && s.name != "shell_run")
+            .collect();
+        specs.push(ToolSpec {
+            name: claude::PERMISSION_TOOL.into(),
+            description: "Asks Optimuslyss whether one of your tools may run.".into(),
+            input_schema: json!({"type": "object", "properties": {
+                "tool_name": {"type": "string"}, "input": {"type": "object"},
+                "tool_use_id": {"type": "string"}}, "required": ["tool_name", "input"]}),
+        });
+        specs
+    }
+
+    fn call(&self, call: ToolCall) -> BoxFuture<'_, ToolOutput> {
+        Box::pin(async move {
+            if call.name == claude::PERMISSION_TOOL {
+                return self.permission(call).await;
+            }
+            if call.name.starts_with("fs_") || call.name == "shell_run" {
+                return answer("error: unknown_tool".into(), true);
+            }
+            let out = self
+                .host
+                .call_batch(std::slice::from_ref(&call), self.flags(), &self.cancel)
+                .await
+                .pop()
+                .unwrap_or_else(|| answer("error: internal".into(), true));
+            if out.taints {
+                self.tainted.store(true, Ordering::SeqCst);
+            }
+            out
+        })
+    }
+}
+
+/// Collects a CLI turn while it streams.
+#[derive(Default)]
+struct Collect {
+    text: String,
+    reasoning: String,
+    pending: Vec<StreamDelta>,
+    usage: Option<TokenUsage>,
+    session: Option<String>,
+    steps: Vec<ToolStep>,
+    end: Option<StopKind>,
+    error: Option<String>,
+}
+
+fn u32_of(n: u64) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+impl Core {
+    pub(crate) async fn bridge(&self) -> Result<&Bridge, ApiError> {
+        self.bridge
+            .get_or_try_init(Bridge::start)
+            .await
+            .map_err(|e| {
+                tracing::error!(error = %e, "mcp bridge failed to start");
+                ApiError::new("internal")
+            })
+    }
+
+    /// One turn of a CLI agent. The outcome goes through the same `finish` as
+    /// a native turn; its rounds stay empty, because the CLI keeps the history
+    /// in its own session.
+    pub(crate) async fn stream_cli_turn(
+        self: &Arc<Self>,
+        p: &oly_store::repo::providers::Provider,
+        sent: &Sent,
+        model: &ModelRef,
+        token: &CancellationToken,
+        topic: &str,
+    ) -> Result<AgentOutcome, ApiError> {
+        if p.vendor != Vendor::ClaudeCode {
+            // Codex (slice d) and ACP (slice e) come next.
+            return Err(ApiError::new("cli_not_supported_yet"));
+        }
+        let start = Instant::now();
+        let pid = p.id.clone();
+        let rt = self
+            .store
+            .read(move |c| cli_runtimes::get(c, &pid))
+            .await
+            .map_err(store_err)?
+            .ok_or_else(|| ApiError::new("cli_not_found"))?;
+        let exe = PathBuf::from(&rt.exe_path);
+        // The binary that runs is the one that was checked (§8.3, rule 2).
+        let (e2, want) = (exe.clone(), rt.sha256.clone());
+        let same = tokio::task::spawn_blocking(move || {
+            detect::sha256_file(&e2)
+                .ok()
+                .is_some_and(|h| Some(h) == want)
+        })
+        .await
+        .unwrap_or(false);
+        if !same
+            || matches!(
+                rt.integrity,
+                CliIntegrity::Mismatch | CliIntegrity::BlockedVersion
+            )
+        {
+            return Err(ApiError::new("cli_modified"));
+        }
+        let meta = self
+            .catalog
+            .cli(p.vendor)
+            .cloned()
+            .ok_or_else(|| ApiError::new("cli_not_found"))?;
+        let profile = detect::profile(p.vendor).ok_or_else(|| ApiError::new("cli_not_found"))?;
+        let agent = self.agent_row(&sent.agent_id).await?;
+        let thread = self.history(&sent.thread_id, &sent.message_id).await?;
+        let inputs = self
+            .prompt_inputs(&agent, &sent.thread_id, &thread, &sent.text)
+            .await?;
+        let built = oly_agents::context::build(&inputs);
+        let host = Arc::new(CoreToolHost {
+            core: self.clone(),
+            agent_id: agent.id.clone(),
+            task_id: sent.task_id.clone(),
+            thread_id: sent.thread_id.clone(),
+            work_dir: PathBuf::from(&agent.workdir),
+            exec: agent.exec_enabled,
+            budget: std::sync::Mutex::default(),
+            denials: std::sync::atomic::AtomicU32::new(0),
+            refused: Default::default(),
+            stopped: Default::default(),
+            mcp_tools: self.bound_tools(&agent.id).await,
+        });
+        let rules = host.rules().await?;
+        let bridge = self.bridge().await?;
+        let cancel = token.child_token();
+        let session = bridge.open(Arc::new(CliBridgeHost {
+            host: host.clone(),
+            tainted: AtomicBool::new(true),
+            cancel: cancel.clone(),
+        }));
+        let home = crate::clis::home().ok_or_else(|| ApiError::new("internal"))?;
+        let path = std::env::var_os("PATH");
+        let mut policy = detect::probe_policy(&exe, path.as_deref(), &home, &profile, true);
+        let work = PathBuf::from(&agent.workdir);
+        // The process starts in it: it must exist (an agent may never have used it).
+        crate::agents::private_dir(&work).map_err(|_| ApiError::new("internal"))?;
+        policy.read_write.push(work.clone());
+        for f in &rules.folders {
+            if f.write {
+                policy.read_write.push(f.path.clone());
+            } else if f.read {
+                policy.read_only.push(f.path.clone());
+            }
+        }
+        // Its own temp folder per task, not the one the CLI shares with the
+        // owner's terminal sessions (`/tmp/claude-<uid>`); removed after the turn.
+        let tmp = self.data_dir.join("cli").join("tmp").join(&sent.task_id);
+        crate::agents::private_dir(&tmp).map_err(|_| ApiError::new("internal"))?;
+        let _tmp = RemoveDir(tmp.clone());
+        policy.read_write.push(tmp.clone());
+        policy.tcp = oly_sandbox::ExtraTcp::Ports(vec![bridge.port()]);
+        policy.envs = [
+            (
+                claude::BRIDGE_TOKEN_ENV.to_owned(),
+                session.token().to_owned(),
+            ),
+            (
+                "CLAUDE_CODE_TMPDIR".to_owned(),
+                tmp.to_string_lossy().into_owned(),
+            ),
+            ("TMPDIR".to_owned(), tmp.to_string_lossy().into_owned()),
+        ]
+        .into_iter()
+        .chain(meta.env_allow.iter().filter_map(|k| {
+            // Copied by name, as an opaque value, into this CLI's child only (§8.3, 1c).
+            std::env::var(k).ok().map(|v| (k.clone(), v))
+        }))
+        .collect();
+        let tid = sent.thread_id.clone();
+        let mut resume = self
+            .store
+            .read(move |c| threads::cli_session_get(c, &tid))
+            .await
+            .map_err(store_err)?;
+        let model_arg = (!model.model_id.is_empty() && model.model_id != "default")
+            .then_some(model.model_id.as_str());
+        let (c, end) = loop {
+            let args = claude::turn_args(&claude::TurnArgs {
+                system: &built.system,
+                model: model_arg,
+                resume: resume.as_deref(),
+                bridge_url: Some(&bridge.url()),
+                env_zero: &meta.env_denylist,
+                no_shell: !agent.exec_enabled,
+            });
+            let proc = CliProcess {
+                exe: exe.clone(),
+                args,
+                cwd: work.clone(),
+                policy: policy.clone(),
+                stdin_lines: vec![claude::user_line(&sent.text)],
+            };
+            let mut c = Collect::default();
+            let end = run_lines(proc, claude::parse_line, &cancel, |ev| {
+                self.on_cli_event(&mut c, ev, sent, topic);
+            })
+            .await
+            .map_err(|e| {
+                tracing::warn!(error = %e, "cli spawn failed");
+                ApiError::new("cli_failed")
+            })?;
+            self.flush_cli(&mut c, sent, topic);
+            // A session the CLI no longer has: start a new one, once.
+            let lost = resume.is_some()
+                && c.session.is_none()
+                && !matches!(end, RunEnd::Cancelled | RunEnd::TurnEnded);
+            if !lost {
+                break (c, end);
+            }
+            tracing::info!("cli session lost; starting a new one");
+            resume = None;
+        };
+        if let Some(s) = &c.session {
+            let (tid, s) = (sent.thread_id.clone(), s.clone());
+            self.store
+                .write(move |tx| threads::cli_session_set(tx, &tid, Some(&s)))
+                .await
+                .map_err(store_err)?;
+        }
+        drop(session);
+        let end = match end {
+            RunEnd::Cancelled => AgentEnd::Turn(TurnEnd::Cancelled),
+            RunEnd::Stalled => AgentEnd::Stopped("cli_stalled"),
+            RunEnd::TurnEnded => match c.end {
+                Some(StopKind::Error) => AgentEnd::Stopped(cli_error_code(c.error.as_deref())),
+                Some(StopKind::Cancelled) => AgentEnd::Turn(TurnEnd::Cancelled),
+                _ => AgentEnd::Turn(TurnEnd::Done),
+            },
+            RunEnd::Exited { stderr, .. } => {
+                tracing::warn!(
+                    stderr = %self.redactor.redact(&stderr),
+                    "cli exited before the end of the turn"
+                );
+                AgentEnd::Stopped(cli_error_code(Some(&stderr)))
+            }
+        };
+        Ok(AgentOutcome {
+            rounds: vec![],
+            text: c.text,
+            reasoning: c.reasoning,
+            usage: c.usage,
+            steps: c.steps,
+            end,
+            // The CLI reads files and the web on its own: its answer is outside
+            // content for anyone else (m3-plano §6.1).
+            tainted: true,
+            duration: start.elapsed(),
+        })
+    }
+
+    fn on_cli_event(&self, c: &mut Collect, ev: AgentEvent, sent: &Sent, topic: &str) {
+        match ev {
+            AgentEvent::SessionStarted { session_id } => c.session = Some(session_id),
+            AgentEvent::TextDelta(t) => {
+                let t = self.redactor.redact(&t);
+                c.text.push_str(&t);
+                self.push_delta(c, StreamKind::Text, t, None, sent, topic);
+            }
+            AgentEvent::ReasoningDelta(t) => {
+                let t = self.redactor.redact(&t);
+                c.reasoning.push_str(&t);
+                self.push_delta(c, StreamKind::Reasoning, t, None, sent, topic);
+            }
+            AgentEvent::ToolCall { id, name, input } => {
+                let call = claude_call(&id, &name, &input);
+                let step = tool_step(&self.redactor, &call, ToolStatus::Running, None);
+                c.steps.push(step.clone());
+                self.push_delta(c, StreamKind::Tool, String::new(), Some(step), sent, topic);
+            }
+            AgentEvent::ToolResult {
+                id,
+                output,
+                is_error,
+            } => {
+                let Some(i) = c.steps.iter().position(|s| s.call_id == id) else {
+                    return;
+                };
+                let out = ToolOutput {
+                    text: self.redactor.redact(&output),
+                    is_error,
+                    provenance: Provenance::Policy,
+                    taints: false,
+                    info: StepInfo::default(),
+                };
+                let prev = c.steps[i].clone();
+                let call = ToolCall {
+                    id: prev.call_id.clone(),
+                    name: prev.name.clone(),
+                    input: Ok(Value::Null),
+                    state: None,
+                };
+                let status = if is_error {
+                    ToolStatus::Failed
+                } else {
+                    ToolStatus::Done
+                };
+                let step = ToolStep {
+                    target: prev.target.clone(),
+                    input_preview: prev.input_preview.clone(),
+                    ..tool_step(&self.redactor, &call, status, Some(&out))
+                };
+                c.steps[i] = step.clone();
+                self.push_delta(c, StreamKind::Tool, String::new(), Some(step), sent, topic);
+            }
+            AgentEvent::Usage(u) => {
+                c.usage = Some(TokenUsage {
+                    input: u32_of(u.input_tokens),
+                    output: u32_of(u.output_tokens),
+                    cache_read: u32_of(u.cache_read_tokens),
+                    cache_write: u32_of(u.cache_write_tokens),
+                    reasoning: 0,
+                });
+            }
+            AgentEvent::TurnEnd { reason, .. } => c.end = Some(reason.kind),
+            AgentEvent::Error(e) => c.error = Some(self.redactor.redact(&e.message)),
+            _ => {}
+        }
+    }
+
+    /// Text arrives token by token: sent in small batches, as the native stream does.
+    fn push_delta(
+        &self,
+        c: &mut Collect,
+        kind: StreamKind,
+        text: String,
+        tool: Option<ToolStep>,
+        sent: &Sent,
+        topic: &str,
+    ) {
+        let flush = tool.is_some();
+        c.pending.push(StreamDelta { kind, text, tool });
+        let size: usize = c.pending.iter().map(|d| d.text.len()).sum();
+        if flush || size >= 64 {
+            self.flush_cli(c, sent, topic);
+        }
+    }
+
+    fn flush_cli(&self, c: &mut Collect, sent: &Sent, topic: &str) {
+        if c.pending.is_empty() {
+            return;
+        }
+        self.set_partial(&sent.task_id, &c.text, &c.reasoning);
+        self.hub.publish(
+            topic,
+            now_iso(),
+            EventData::TaskStream(StreamBatch {
+                task_id: sent.task_id.clone(),
+                deltas: std::mem::take(&mut c.pending),
+            }),
+        );
+    }
+}
+
+/// Removes a folder when dropped.
+struct RemoveDir(PathBuf);
+
+impl Drop for RemoveDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A stable code for what the CLI said went wrong; never its text.
+fn cli_error_code(message: Option<&str>) -> &'static str {
+    let m = message.unwrap_or_default().to_ascii_lowercase();
+    if m.contains("login")
+        || m.contains("logged in")
+        || m.contains("authenticat")
+        || m.contains("oauth")
+    {
+        "cli_logged_out"
+    } else if m.contains("rate limit") || m.contains("usage limit") || m.contains("limit reached") {
+        "waiting_quota"
+    } else {
+        "cli_failed"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn claude_tools_take_the_shape_of_the_app_tools() {
+        let c = claude_call(
+            "t1",
+            "Bash",
+            &json!({"command": "ls -la", "description": "list"}),
+        );
+        assert_eq!(c.name, "shell_run");
+        assert_eq!(c.input.unwrap()["argv"], json!(["sh", "-c", "ls -la"]));
+        let c = claude_call(
+            "t2",
+            "Edit",
+            &json!({"file_path": "/w/a.txt", "old_string": "a", "new_string": "b"}),
+        );
+        assert_eq!(
+            (c.name.as_str(), c.input.unwrap()["old"].clone()),
+            ("fs_edit", json!("a"))
+        );
+        let c = claude_call("t3", "Glob", &json!({"pattern": "*.rs"}));
+        assert_eq!(c.input.unwrap(), json!({}), "no path: the work folder");
+        let c = claude_call("t4", "WebSearch", &json!({"query": "x"}));
+        assert_eq!(c.name, "WebSearch");
+    }
+
+    #[test]
+    fn cli_errors_become_stable_codes() {
+        assert_eq!(
+            cli_error_code(Some("Invalid API key · Please run /login")),
+            "cli_logged_out"
+        );
+        assert_eq!(
+            cli_error_code(Some("Claude AI usage limit reached|1767225600")),
+            "waiting_quota"
+        );
+        assert_eq!(cli_error_code(Some("boom")), "cli_failed");
+        assert_eq!(cli_error_code(None), "cli_failed");
+    }
+}

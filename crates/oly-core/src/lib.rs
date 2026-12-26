@@ -22,6 +22,7 @@ mod approvals;
 pub mod audit;
 mod avatar;
 mod chat;
+mod cli_turn;
 pub mod clis;
 pub mod connector;
 pub mod grants;
@@ -136,6 +137,8 @@ pub struct Core {
     /// MCP processes and sessions; set right after the `Arc` exists (its
     /// events go back through the core).
     mcp: std::sync::OnceLock<oly_agents::mcp::McpManager>,
+    /// The loopback MCP bridge for the agent CLIs, started with the first CLI turn (M3).
+    bridge: tokio::sync::OnceCell<oly_agents::bridge::Bridge>,
 }
 
 impl Core {
@@ -196,6 +199,7 @@ impl Core {
             session_confirmed: Mutex::default(),
             waiters: Mutex::default(),
             mcp: std::sync::OnceLock::new(),
+            bridge: tokio::sync::OnceCell::new(),
         });
         let _ = core.mcp.set(mcp::manager(Arc::downgrade(&core)));
         // Servers started "always" come up once the vault opens (here or on unlock).

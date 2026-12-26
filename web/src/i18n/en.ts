@@ -671,4 +671,8 @@ export const en: Record<MessageKey, string> = {
   "errors.cli_third_party_login": "OpenCode holds an Anthropic (claude.ai) login. Anthropic's terms do not allow the subscription through another tool. Run `opencode auth logout` and choose Anthropic to use OpenCode here.",
   "errors.terms_changed": "The terms changed since you opened this screen. See them again before connecting.",
   "errors.terms_blocked": "This vendor's terms do not allow this use.",
+  "errors.cli_failed": "The CLI stopped before finishing the answer. Try again; if it keeps happening, check that it works in a terminal.",
+  "errors.cli_stalled": "The CLI did not answer for 30 minutes and was stopped.",
+  "errors.cli_not_supported_yet": "This CLI cannot chat through the app yet. For now, only Claude Code.",
+  "errors.waiting_quota": "The subscription quota ran out. The app waits for it to reset and never switches accounts.",
 };

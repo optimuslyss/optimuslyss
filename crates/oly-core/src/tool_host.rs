@@ -242,7 +242,7 @@ pub(crate) struct CoreToolHost {
 impl CoreToolHost {
     /// The agent's rules as stored now: read on every batch, so a change of
     /// the Permissions tab applies to the next call.
-    async fn rules(&self) -> Result<AgentRules, ApiError> {
+    pub(crate) async fn rules(&self) -> Result<AgentRules, ApiError> {
         let id = self.agent_id.clone();
         let g = self
             .core
@@ -1251,11 +1251,15 @@ impl CoreToolHost {
             .insert(p.op.identity());
     }
 
+    /// `decide_only`: a CLI asked before running one of its own tools
+    /// (m3-plano §6.2): same preparation, policy, card and audit, but nothing
+    /// runs here; an allowed call answers `allowed` and the CLI runs it.
     async fn batch(
         &self,
         calls: &[ToolCall],
         flags: TurnFlags,
         cancel: &CancellationToken,
+        decide_only: bool,
     ) -> Vec<ToolOutput> {
         let n = calls.len();
         let mut outs: Vec<Option<ToolOutput>> = vec![None; n];
@@ -1437,13 +1441,18 @@ impl CoreToolHost {
                 continue;
             }
             let start = Instant::now();
-            let (mut out, detail) = self.run(p, tainted, cancel).await;
+            let (mut out, detail) = if decide_only {
+                (output("allowed", false, Provenance::Policy, false), None)
+            } else {
+                self.run(p, tainted, cancel).await
+            };
             out.info.duration_ms = u32::try_from(start.elapsed().as_millis()).ok();
             out.info.exit_code = detail
                 .as_ref()
                 .and_then(|d| d.get("exit")?.as_i64())
                 .and_then(|c| i32::try_from(c).ok());
-            if p.op.has_done() {
+            // The CLI runs it: its result is not ours to record.
+            if p.op.has_done() && !decide_only {
                 let (action, kind) = p.op.action();
                 let mut row = self.audit_row(
                     p,
@@ -1486,6 +1495,21 @@ fn fs_out(r: Result<String, fs::FsError>, provenance: Provenance, taints: bool) 
     }
 }
 
+impl CoreToolHost {
+    /// One of a CLI's own tools, asked before it runs (decide only).
+    pub(crate) async fn permit(
+        &self,
+        call: &ToolCall,
+        flags: TurnFlags,
+        cancel: &CancellationToken,
+    ) -> ToolOutput {
+        self.batch(std::slice::from_ref(call), flags, cancel, true)
+            .await
+            .pop()
+            .unwrap_or_else(|| refusal("internal"))
+    }
+}
+
 impl ToolHost for CoreToolHost {
     fn specs(&self) -> Vec<ToolSpec> {
         let mut specs = tools::builtin_specs(self.exec);
@@ -1505,7 +1529,7 @@ impl ToolHost for CoreToolHost {
         flags: TurnFlags,
         cancel: &'a CancellationToken,
     ) -> BoxFuture<'a, Vec<ToolOutput>> {
-        Box::pin(self.batch(calls, flags, cancel))
+        Box::pin(self.batch(calls, flags, cancel, false))
     }
 
     fn stopped(&self) -> Option<&'static str> {

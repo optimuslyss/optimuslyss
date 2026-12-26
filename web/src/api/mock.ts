@@ -541,6 +541,7 @@ export class MockTransport implements Transport {
     const login = c?.login ?? "unknown";
     p.cli = { exe_path: `/home/user/.local/bin/${c?.exe}`, version: c?.version ?? null, integrity: "unverifiable", auth_state: login, terms_read_at, checked_at: new Date().toISOString() };
     Object.assign(p, login === "logged_in" ? { status: "connected", status_detail: null } : login === "logged_out" ? { status: "error", status_detail: "cli_logged_out" } : { status: "detected", status_detail: null });
+    if (p.vendor === "claude_code") this.#models.set(p.id, [m("sonnet", "Claude Sonnet (Claude Code)", 200_000, null), m("haiku", "Claude Haiku (Claude Code)", 200_000, null)]);
     this.#status(p);
     return p;
   }

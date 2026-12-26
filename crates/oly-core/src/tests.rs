@@ -14,6 +14,7 @@ use crate::fake::{FakeConnector, FakeHost, MemoryKeyStore, Step, TestCore, temp_
 use crate::{Core, CoreConfig, CoreEvent, EventSink, FAMILIES, SocketOwner};
 
 mod real_anthropic;
+mod real_claude_cli;
 
 type Events = Arc<Mutex<Vec<CoreEvent>>>;
 
