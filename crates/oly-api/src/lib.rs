@@ -263,6 +263,10 @@ catalog! {
         "audit.export" => audit_export(AuditExportParams) -> AuditExported;
         "settings.get" => settings_get(Empty) -> Settings;
         "settings.update" => settings_update(Settings) -> Settings;
+        // M3 (docs/arquitetura/m3-plano.md §10).
+        "provider.detect_clis" => provider_detect_clis(Empty) -> CliDetectionList;
+        "provider.cli_connect" => provider_cli_connect(CliConnectParams) -> Provider;
+        "provider.cli_verify" => provider_cli_verify(ProviderRef) -> Provider;
     }
     streams {
         "app.subscribe" => app_subscribe(SubscribeParams) -> Subscription;

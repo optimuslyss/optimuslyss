@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "seq": 1,
-  "version": "2026.12.16-1",
-  "published_at": "2026-12-16T00:00:00Z",
+  "seq": 2,
+  "version": "2026.12.26-1",
+  "published_at": "2026-12-26T00:00:00Z",
   "prices_as_of": "2026-12-16",
   "vendors": {
     "anthropic": {
@@ -29,6 +29,18 @@
     },
     "lmstudio": {
       "billing": "local"
+    },
+    "claude_code": {
+      "billing": "subscription"
+    },
+    "codex": {
+      "billing": "subscription"
+    },
+    "opencode": {
+      "billing": "subscription"
+    },
+    "antigravity": {
+      "billing": "subscription"
     }
   },
   "models": {
@@ -680,6 +692,137 @@
         "desktop_interactive": "allowed"
       },
       "server_requires_ack": false
+    },
+    {
+      "vendor": "claude_code",
+      "auth": "subscription",
+      "read_at": "2026-12-03",
+      "source": "https://code.claude.com/docs/en/legal-and-compliance",
+      "summary_key": "terms.claude_code.subscription",
+      "cases": {
+        "desktop_interactive": "allowed",
+        "server_routine": "uncertain",
+        "channel_owner": "uncertain",
+        "channel_guest": "blocked",
+        "webhook": "blocked",
+        "app_triggered_login": "blocked",
+        "acp_or_sdk": "blocked"
+      },
+      "server_requires_ack": true
+    },
+    {
+      "vendor": "codex",
+      "auth": "subscription",
+      "read_at": "2026-12-03",
+      "source": "https://developers.openai.com/codex/auth",
+      "summary_key": "terms.codex.subscription",
+      "cases": {
+        "desktop_interactive": "allowed",
+        "server_routine": "uncertain",
+        "channel_owner": "uncertain",
+        "channel_guest": "blocked",
+        "webhook": "blocked",
+        "app_triggered_login": "allowed"
+      },
+      "server_requires_ack": true
+    },
+    {
+      "vendor": "opencode",
+      "auth": "subscription",
+      "read_at": "2026-12-03",
+      "source": "https://opencode.ai/docs/providers/",
+      "summary_key": "terms.opencode.subscription",
+      "cases": {
+        "desktop_interactive": "allowed",
+        "server_routine": "uncertain",
+        "channel_owner": "uncertain",
+        "channel_guest": "blocked",
+        "webhook": "blocked",
+        "app_triggered_login": "blocked"
+      },
+      "server_requires_ack": false
+    },
+    {
+      "vendor": "antigravity",
+      "auth": "subscription",
+      "read_at": "2026-12-03",
+      "source": "https://antigravity.google/terms",
+      "summary_key": "terms.antigravity.subscription",
+      "cases": {
+        "desktop_interactive": "allowed",
+        "server_routine": "allowed",
+        "channel_owner": "allowed",
+        "channel_guest": "blocked",
+        "webhook": "blocked",
+        "app_triggered_login": "allowed"
+      },
+      "server_requires_ack": false
+    }
+  ],
+  "clis": [
+    {
+      "vendor": "claude_code",
+      "exe": "claude",
+      "install_url": "https://code.claude.com/docs/en/setup",
+      "min_version": "2.1.347",
+      "blocked_versions": [],
+      "releases": [],
+      "env_denylist": [
+        "ANTHROPIC_BASE_URL",
+        "ANTHROPIC_CUSTOM_HEADERS",
+        "ANTHROPIC_AUTH_TOKEN",
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_BEDROCK_BASE_URL",
+        "ANTHROPIC_VERTEX_BASE_URL",
+        "CLAUDE_CODE_USE_BEDROCK",
+        "CLAUDE_CODE_USE_VERTEX"
+      ],
+      "env_allow": [
+        "CLAUDE_CODE_OAUTH_TOKEN"
+      ],
+      "deny_paths": []
+    },
+    {
+      "vendor": "codex",
+      "exe": "codex",
+      "install_url": "https://developers.openai.com/codex/cli",
+      "min_version": "0.175.0",
+      "blocked_versions": [],
+      "releases": [],
+      "env_denylist": [
+        "OPENAI_BASE_URL",
+        "OPENAI_API_KEY",
+        "CODEX_HOME"
+      ],
+      "env_allow": [],
+      "deny_paths": []
+    },
+    {
+      "vendor": "opencode",
+      "exe": "opencode",
+      "install_url": "https://opencode.ai/docs/",
+      "min_version": "2.0.5",
+      "blocked_versions": [],
+      "releases": [],
+      "env_denylist": [],
+      "env_allow": [],
+      "deny_paths": [
+        ".local/share/opencode/auth.json"
+      ]
+    },
+    {
+      "vendor": "antigravity",
+      "exe": "agy",
+      "install_url": "https://antigravity.google/docs/cli/headless",
+      "min_version": "1.5.28",
+      "blocked_versions": [],
+      "releases": [],
+      "env_denylist": [
+        "GOOGLE_API_KEY",
+        "GEMINI_API_KEY"
+      ],
+      "env_allow": [],
+      "deny_paths": []
     }
   ]
 }

@@ -12,6 +12,10 @@ export function vendorName(v: Vendor, t: T) {
     openai_compat: t("providers.add.vendor.openai_compat"),
     ollama: "Ollama",
     lmstudio: "LM Studio",
+    claude_code: "Claude Code",
+    codex: "Codex",
+    opencode: "OpenCode",
+    antigravity: "Antigravity",
   };
   return names[v];
 }

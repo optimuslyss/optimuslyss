@@ -179,6 +179,15 @@ impl Core {
         let home = home().unwrap_or_default();
         let data = std::fs::canonicalize(&self.data_dir).unwrap_or_else(|_| self.data_dir.clone());
         let mut deny = oly_policy::default_deny(&home, &data);
+        // The catalog may add CLI credential paths; it never removes a built-in one.
+        deny.extend(
+            self.catalog
+                .clis()
+                .iter()
+                .flat_map(|c| &c.deny_paths)
+                .filter(|p| !p.is_empty() && !p.starts_with('/') && !p.contains(".."))
+                .map(|p| home.join(p)),
+        );
         // `~/.ssh` may be a link into a dotfiles folder: deny the target too.
         let real: Vec<PathBuf> = deny
             .iter()

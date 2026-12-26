@@ -967,6 +967,7 @@ impl CoreToolHost {
                         .map(|f| f.path.clone())
                         .collect(),
                     network,
+                    tcp: oly_sandbox::ExtraTcp::None,
                     envs: vec![],
                     limits: oly_sandbox::Limits::AGENT,
                 };

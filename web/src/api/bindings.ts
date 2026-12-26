@@ -521,6 +521,86 @@ export type ChatSent = {
 	text?: string | null,
 };
 
+/**  Whether the CLI says it is logged in, asked through the CLI itself (§8.2). */
+export type CliAuthState = "unknown" | "logged_in" | "logged_out";
+
+export type CliConnectParams = {
+	vendor: Vendor,
+	/**  `terms.read_at` of the terms the owner saw; another one is `terms_changed`. */
+	terms_read_at: string,
+};
+
+/**  One agent CLI of the catalog and what this machine has of it (HUB-03). */
+export type CliDetection = {
+	vendor: Vendor,
+	label: string,
+	/**  Executable name looked up (`claude`, `codex`, `opencode`, `agy`). */
+	exe: string,
+	/**  The vendor's installer page: the app never installs a CLI. */
+	install_url: string,
+	min_version: string,
+	/**  `None`: not installed. */
+	found: CliFound | null,
+	/**  The vendor's terms for using the subscription; `None` = not reviewed (blocked). */
+	terms: CliTerms | null,
+	/**  The connected provider of this CLI. */
+	provider: Provider | null,
+	/**  What this machine gives the CLI's process, capped at `partial` by its gaps. */
+	isolation: IsolationStatus,
+	/**
+	 *  Known holes of this CLI's sandbox: `writable_config_root`,
+	 *  `shared_terminals`, `no_network_filter`, `proc_visible`.
+	 */
+	gaps: string[],
+};
+
+export type CliDetectionList = {
+	clis: CliDetection[],
+};
+
+export type CliFound = {
+	/**  Canonical path, as hashed. */
+	exe_path: string,
+	version: string | null,
+	integrity: CliIntegrity,
+};
+
+/**  Integrity of an installed agent CLI (SRS §8.3, rule 2; m3-plano §4). */
+export type CliIntegrity = 
+/**  Hash equal to the vendor's for this version and platform. */
+"verified" | 
+/**  No official hash to compare with: runs on the desktop, with a notice. */
+"unverifiable" | 
+/**  Hash differs from the vendor's for the same version: blocked (`cli_modified`). */
+"mismatch" | 
+/**  Version blocked by the catalog or below its minimum: blocked (`cli_blocked`). */
+"blocked_version";
+
+/**
+ *  An agent CLI as last checked (HUB-03). Never carries what the CLI said
+ *  about the account (e-mail, organisation, plan): only the login boolean.
+ */
+export type CliRuntimeInfo = {
+	exe_path: string,
+	version: string | null,
+	integrity: CliIntegrity,
+	auth_state: CliAuthState,
+	/**  Terms date the owner saw when connecting. */
+	terms_read_at: string | null,
+	checked_at: string,
+};
+
+/**  The terms entry shown before connecting (HUB-03, SRS §8.4). */
+export type CliTerms = {
+	/**  When the terms were read; `provider.cli_connect` must send it back. */
+	read_at: string,
+	source: string,
+	/**  Interface string with the one-sentence summary. */
+	summary_key: string,
+	cases: TermsCase[],
+	server_requires_ack: boolean,
+};
+
 /**
  *  A compaction of the thread's context (SRS §10.1, C-10). The messages it
  *  covers stay in the history; only the model stops receiving them.
@@ -1126,10 +1206,14 @@ export type Provider = {
 	status: ProviderStatus,
 	/**  Plain-language reason when `status` is `error` or `blocked`; already redacted. */
 	status_detail: string | null,
+	/**  What was last found of the CLI (`kind = cli` only, M3). */
+	cli: CliRuntimeInfo | null,
 };
 
 /**  Provider family (SRS §8.1). M1 has `api` and `local`. */
-export type ProviderKind = "api" | "local";
+export type ProviderKind = "api" | "local" | 
+/**  An official agent CLI run as a child process (M3, HUB-03). */
+"cli";
 
 export type ProviderList = {
 	providers: Provider[],
@@ -1289,6 +1373,17 @@ export type TaskUpdate = {
 	/**  Why it failed; already redacted. */
 	error: ApiError | null,
 };
+
+export type TermsCase = {
+	/**
+	 *  `desktop_interactive`, `server_routine`, `channel_owner`, `channel_guest`,
+	 *  `webhook`, `app_triggered_login`, `acp_or_sdk`.
+	 */
+	case: string,
+	state: TermsLevel,
+};
+
+export type TermsLevel = "allowed" | "uncertain" | "blocked";
 
 /**  `[start, end)` in UTF-16 code units of `body` (JavaScript string indexes). */
 export type TextRange = {
@@ -1514,7 +1609,9 @@ export type VaultStatus = {
  */
 export type Vendor = "anthropic" | "openai" | "gemini" | "openrouter" | 
 /**  Any endpoint speaking the OpenAI chat completions API. */
-"openai_compat" | "ollama" | "lmstudio";
+"openai_compat" | "ollama" | "lmstudio" | 
+/**  Agent CLIs (M3, SRS §8.1): only ever an agent runtime, never a `ModelProvider`. */
+"claude_code" | "codex" | "opencode" | "antigravity";
 
 /** One way to reach the core: Tauri IPC or JSON-RPC over WebSocket. */
 export interface Transport {
@@ -1582,6 +1679,9 @@ export function commands(t: Transport) {
     auditExport: (params: AuditExportParams) => t.call<AuditExported>("audit.export", "audit_export", params),
     settingsGet: (params: Empty) => t.call<Settings>("settings.get", "settings_get", params),
     settingsUpdate: (params: Settings) => t.call<Settings>("settings.update", "settings_update", params),
+    providerDetectClis: (params: Empty) => t.call<CliDetectionList>("provider.detect_clis", "provider_detect_clis", params),
+    providerCliConnect: (params: CliConnectParams) => t.call<Provider>("provider.cli_connect", "provider_cli_connect", params),
+    providerCliVerify: (params: ProviderRef) => t.call<Provider>("provider.cli_verify", "provider_cli_verify", params),
     appSubscribe: (params: SubscribeParams, onEvent: (event: CoreEvent) => void) => t.stream<Subscription>("app.subscribe", "app_subscribe", params, onEvent),
   };
 }

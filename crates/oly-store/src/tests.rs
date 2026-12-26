@@ -153,8 +153,9 @@ fn migration_goes_up_down_up() {
     };
     migrate::migrate(&mut c).unwrap();
     let n = tables(&c);
-    // 11 of M1; M2 adds 7 tables plus the FTS5 index and its 4 shadow tables, and `work_taint`.
-    assert_eq!(n, 24);
+    // 11 of M1; M2 adds 7 tables plus the FTS5 index and its 4 shadow tables, and `work_taint`;
+    // M3 adds 6.
+    assert_eq!(n, 30);
     migrate::migrate_to(&mut c, 0).unwrap();
     assert_eq!((migrate::version(&c).unwrap(), tables(&c)), (0, 0));
     migrate::migrate(&mut c).unwrap();
@@ -898,3 +899,4 @@ async fn providers_and_secrets() {
 }
 
 mod m2;
+mod m3;

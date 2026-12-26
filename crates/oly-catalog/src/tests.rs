@@ -372,3 +372,65 @@ fn local_vendors_are_free_even_without_catalog_entry() {
         assert_eq!(cost_musd(&usage(10, 10, 10, 10), &p), Some(0));
     }
 }
+
+#[test]
+fn every_cli_has_subscription_terms_and_a_minimum_version() {
+    let c = Catalog::embedded();
+    for v in [
+        Vendor::ClaudeCode,
+        Vendor::Codex,
+        Vendor::Opencode,
+        Vendor::Antigravity,
+    ] {
+        let meta = c.cli(v).expect("cli in the catalog");
+        assert!(!meta.min_version.is_empty() && meta.install_url.starts_with("https://"));
+        let t = c.terms_entry(&meta.vendor, "subscription").expect("terms");
+        assert_eq!(t.case("desktop_interactive"), Some(TermsState::Allowed));
+        // Rule 3: nobody but the owner, in every catalog.
+        assert_eq!(t.case("channel_guest"), Some(TermsState::Blocked));
+        assert_eq!(t.case("webhook"), Some(TermsState::Blocked));
+        assert!(!t.read_at.is_empty() && t.source.starts_with("https://"));
+    }
+    // The app never starts the Claude login (HUB-03).
+    let claude = c.terms_entry("claude_code", "subscription").unwrap();
+    assert_eq!(
+        claude.case("app_triggered_login"),
+        Some(TermsState::Blocked)
+    );
+}
+
+#[test]
+fn cli_integrity_checks_version_then_hash() {
+    let meta: crate::CliMeta = serde_json::from_value(serde_json::json!({
+        "vendor": "claude_code", "exe": "claude", "install_url": "https://x",
+        "min_version": "2.1.347", "blocked_versions": ["2.1.350"],
+        "releases": [{"version": "2.1.357", "platform": "linux-x86_64", "sha256": "AB"}]
+    }))
+    .unwrap();
+    use oly_domain::CliIntegrity::*;
+    assert_eq!(
+        meta.integrity(Some("2.1.357"), "ab", "linux-x86_64"),
+        Verified
+    );
+    assert_eq!(
+        meta.integrity(Some("2.1.357"), "cd", "linux-x86_64"),
+        Mismatch
+    );
+    assert_eq!(
+        meta.integrity(Some("2.1.357"), "ab", "windows-x86_64"),
+        Unverifiable
+    );
+    assert_eq!(
+        meta.integrity(Some("2.1.360"), "ab", "linux-x86_64"),
+        Unverifiable
+    );
+    assert_eq!(
+        meta.integrity(Some("2.1.350"), "ab", "linux-x86_64"),
+        BlockedVersion
+    );
+    assert_eq!(
+        meta.integrity(Some("2.1.9"), "ab", "linux-x86_64"),
+        BlockedVersion
+    );
+    assert_eq!(meta.integrity(None, "ab", "linux-x86_64"), BlockedVersion);
+}

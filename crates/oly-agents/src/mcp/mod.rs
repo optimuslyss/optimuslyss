@@ -705,6 +705,7 @@ impl Inner {
                 .map(|(p, _)| p.clone())
                 .collect(),
             network,
+            tcp: oly_sandbox::ExtraTcp::None,
             envs,
             limits: Limits::AGENT,
         };
