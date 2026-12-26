@@ -106,3 +106,31 @@ jobs:
             target/release/bundle/appimage/*.AppImage
           retention-days: 7
           if-no-files-found: error
+      # Installs the package like a user would and opens the app: the only place CI runs the real one.
+      - name: The installed app opens (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y xvfb webkit2gtk-driver ./target/release/bundle/deb/*.deb
+          xvfb-run -a node scripts/desktop-smoke.mjs /usr/bin/oly-desktop smoke.png /usr/bin/WebKitWebDriver
+      - name: The installed app opens (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Start-Process (Get-Item target/release/bundle/nsis/*-setup.exe) -ArgumentList '/S' -Wait
+          # The runner's driver matches its Edge, not its WebView2: another major version hangs on connect.
+          $v = (Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application" -Directory | Where-Object Name -match '^\d+\.' | Sort-Object { [version]$_.Name } | Select-Object -Last 1).Name
+          Invoke-WebRequest "https://msedgedriver.microsoft.com/$v/edgedriver_win64.zip" -OutFile edgedriver.zip
+          Expand-Archive edgedriver.zip edgedriver
+          # The runner is an administrator, and WebView2 (150+) then ignores the variable the driver opens its port with.
+          # A machine policy still counts: actions/runner-images#14738.
+          $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item $policy -Force | Out-Null
+          Set-ItemProperty $policy -Name oly-desktop.exe -Value '--remote-debugging-port=0'
+          node scripts/desktop-smoke.mjs "$env:LOCALAPPDATA\Optimuslyss\oly-desktop.exe" smoke.png "$PWD\edgedriver\msedgedriver.exe"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-${{ matrix.os }}
+          path: smoke.png
+          retention-days: 7
+          if-no-files-found: ignore
