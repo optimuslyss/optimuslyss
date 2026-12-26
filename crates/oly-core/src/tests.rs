@@ -14,6 +14,8 @@ use crate::fake::{FakeConnector, FakeHost, MemoryKeyStore, Step, TestCore, temp_
 use crate::{Core, CoreConfig, CoreEvent, EventSink, FAMILIES, SocketOwner};
 
 #[cfg(target_os = "linux")]
+mod acp_fake;
+#[cfg(target_os = "linux")]
 mod codex_fake;
 mod real_anthropic;
 mod real_claude_cli;
