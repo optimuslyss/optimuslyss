@@ -77,7 +77,7 @@ export function BotEyes({ id, mood = "idle", small }: { id: string; mood?: Mood;
 /** How many `data-look` directions index.css has. */
 export const GLANCES = 6;
 
-/** With nobody at the app the eyes rest: WebKitGTK keeps about 1 MiB a minute while they move (SRS §12.2). */
+/** With nobody at the app the eyes rest: WebKitGTK keeps about 0.4 MiB a minute while they move, 1 MiB at three times this pace (SRS §12.2). */
 const REST_AFTER_MS = 60_000;
 const INPUT = ["pointermove", "pointerdown", "keydown", "wheel"] as const;
 
