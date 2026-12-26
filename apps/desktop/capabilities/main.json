@@ -65,6 +65,7 @@
     "allow-provider-detect-clis",
     "allow-provider-cli-connect",
     "allow-provider-cli-verify",
+    "allow-provider-cli-login-start",
     "allow-app-subscribe"
   ]
 }

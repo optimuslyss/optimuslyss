@@ -5,6 +5,7 @@
 //! the sandbox), and keeps one boolean of the answer.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use oly_agents::cli::detect;
 use oly_catalog::{CliMeta, TermsEntry, TermsState};
@@ -15,6 +16,9 @@ use oly_domain::{
 use oly_sandbox::Gap;
 use oly_store::repo::cli_runtimes::{self, CliRuntime};
 use oly_store::repo::providers::{self, NewProvider};
+
+use oly_agents::cli::rpc::{Incoming, Rpc};
+use oly_agents::cli::run::CliProcess;
 
 use crate::connector::vendor_label;
 use crate::util::new_id;
@@ -35,6 +39,13 @@ pub struct CliView {
     pub isolation: IsolationStatus,
     /// Known holes of this CLI's sandbox (S-03), as stable codes.
     pub gaps: Vec<String>,
+}
+
+/// A device-code login the owner finishes in the browser.
+#[derive(Debug, Clone)]
+pub struct CliLogin {
+    pub verification_url: String,
+    pub user_code: String,
 }
 
 #[derive(Debug, Clone)]
@@ -142,7 +153,15 @@ impl Core {
 
     /// Asks the CLI whether it is logged in, through the CLI (§8.2). Returns
     /// the state and whether a third-party login of another vendor is present.
-    async fn cli_login(&self, vendor: Vendor, exe: &Path) -> (CliAuthState, bool) {
+    async fn cli_login(
+        &self,
+        vendor: Vendor,
+        exe: &Path,
+        provider_id: &str,
+    ) -> (CliAuthState, bool) {
+        if vendor == Vendor::Codex {
+            return (self.codex_logged_in(exe, provider_id).await, false);
+        }
         let (Some(home), Some(profile)) = (home(), detect::profile(vendor)) else {
             return (CliAuthState::Unknown, false);
         };
@@ -151,7 +170,6 @@ impl Core {
             Vendor::ClaudeCode => &["auth", "status", "--json"],
             Vendor::Opencode => &["auth", "list"],
             Vendor::Antigravity => &["usage", "--json"],
-            // Codex: `account/read` on its app-server, with the app's CODEX_HOME (slice d).
             _ => return (CliAuthState::Unknown, false),
         };
         let policy = detect::probe_policy(exe, path.as_deref(), &home, &profile, true);
@@ -190,6 +208,135 @@ impl Core {
             .await?
             .into_iter()
             .find(|p| p.row.kind == ProviderKind::Cli && p.row.vendor == vendor))
+    }
+
+    /// A `codex app-server` on the app's CODEX_HOME, initialized, for a login
+    /// check or a login (no thread, no bridge).
+    async fn codex_rpc(&self, exe: &Path, provider_id: &str) -> Result<Rpc, ApiError> {
+        let home = home().ok_or_else(|| ApiError::new("internal"))?;
+        let profile = detect::profile(Vendor::Codex).ok_or_else(|| ApiError::new("internal"))?;
+        let path = std::env::var_os("PATH");
+        let mut policy = detect::probe_policy(exe, path.as_deref(), &home, &profile, true);
+        let codex_home = self.codex_home(provider_id)?;
+        policy.read_write.push(codex_home.clone());
+        // SQLite needs a temp folder it can write (its migrations fail without one).
+        let tmp = codex_home.join("tmp");
+        crate::agents::private_dir(&tmp).map_err(|_| ApiError::new("internal"))?;
+        policy.envs = vec![
+            (
+                "CODEX_HOME".to_owned(),
+                codex_home.to_string_lossy().into_owned(),
+            ),
+            ("TMPDIR".to_owned(), tmp.to_string_lossy().into_owned()),
+        ];
+        let proc = CliProcess {
+            exe: exe.to_owned(),
+            args: vec!["app-server".into()],
+            cwd: codex_home,
+            policy,
+            stdin_lines: vec![],
+        };
+        let mut rpc = Rpc::spawn(&proc).map_err(|e| {
+            tracing::warn!(error = %e, "codex app-server failed to start");
+            ApiError::new("cli_failed")
+        })?;
+        let hello = serde_json::json!({"clientInfo": {"name": "optimuslyss", "version": env!("CARGO_PKG_VERSION")}});
+        match rpc
+            .call("initialize", hello, detect::LOGIN_TIMEOUT, |_| {})
+            .await
+        {
+            Ok(Ok(_)) => {}
+            _ => return Err(ApiError::new("cli_failed")),
+        }
+        rpc.notify("initialized", serde_json::json!({}))
+            .await
+            .map_err(|_| ApiError::new("cli_failed"))?;
+        Ok(rpc)
+    }
+
+    /// `account/read`: only whether there is an account (§8.2; e-mail and plan dropped).
+    async fn codex_logged_in(&self, exe: &Path, provider_id: &str) -> CliAuthState {
+        let Ok(mut rpc) = self.codex_rpc(exe, provider_id).await else {
+            return CliAuthState::Unknown;
+        };
+        let r = rpc
+            .call(
+                "account/read",
+                serde_json::json!({}),
+                detect::LOGIN_TIMEOUT,
+                |_| {},
+            )
+            .await;
+        rpc.close().await;
+        match r {
+            Ok(Ok(v)) if oly_agents::cli::codex::is_logged_in(&v) => CliAuthState::LoggedIn,
+            Ok(Ok(_)) => CliAuthState::LoggedOut,
+            _ => CliAuthState::Unknown,
+        }
+    }
+
+    /// `provider.cli_login_start`: Codex only (HUB-03; the app never starts the
+    /// Claude login). Device code through the app-server, on the app's
+    /// CODEX_HOME; the process waits for `account/login/completed` (at most 15
+    /// minutes) in the background, then the login is checked again.
+    pub async fn provider_cli_login_start(
+        self: &Arc<Self>,
+        provider_id: &str,
+    ) -> Result<CliLogin, ApiError> {
+        let p = self.provider_view(provider_id).await?;
+        if p.row.vendor != Vendor::Codex {
+            return Err(ApiError::new("cli_login_not_allowed"));
+        }
+        let rt = p.cli.ok_or_else(|| ApiError::new("cli_not_found"))?;
+        let exe = PathBuf::from(&rt.exe_path);
+        let mut rpc = self.codex_rpc(&exe, provider_id).await?;
+        let params = serde_json::json!({"type": "chatgptDeviceCode"});
+        let r = rpc
+            .call("account/login/start", params, detect::LOGIN_TIMEOUT, |_| {})
+            .await;
+        let v = match r {
+            Ok(Ok(v)) => v,
+            _ => {
+                rpc.close().await;
+                return Err(ApiError::new("cli_failed"));
+            }
+        };
+        let (Some(url), Some(code)) = (
+            v["verificationUrl"].as_str().map(str::to_owned),
+            v["userCode"].as_str().map(str::to_owned),
+        ) else {
+            rpc.close().await;
+            return Err(ApiError::new("cli_failed"));
+        };
+        let core = self.clone();
+        let pid = provider_id.to_owned();
+        let task = tokio::spawn(async move {
+            let deadline = std::time::Duration::from_secs(15 * 60);
+            let _ = tokio::time::timeout(deadline, async {
+                while let Ok(m) = rpc.next(deadline).await {
+                    if let Incoming::Notification { line } = m
+                        && line.contains("\"account/login/completed\"")
+                    {
+                        break;
+                    }
+                }
+            })
+            .await;
+            rpc.close().await;
+            let _ = core.provider_cli_verify(&pid).await;
+        });
+        if let Some(old) = self
+            .logins
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(provider_id.to_owned(), task)
+        {
+            old.abort();
+        }
+        Ok(CliLogin {
+            verification_url: url,
+            user_code: code,
+        })
     }
 
     /// `provider.detect_clis`: every CLI of the catalog, found or not, with its
@@ -381,7 +528,7 @@ impl Core {
         ) {
             (CliAuthState::Unknown, false) // never run a blocked binary
         } else {
-            self.cli_login(vendor, &found.exe).await
+            self.cli_login(vendor, &found.exe, provider_id).await
         };
         let rt = CliRuntime {
             provider_id: provider_id.to_owned(),

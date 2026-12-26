@@ -254,3 +254,16 @@ describe("subscription slots (HUB-06)", () => {
     await waitFor(async () => expect((await mock.call<{ cli_slots: number }>("settings.get", "", {})).cli_slots).toBe(3));
   });
 });
+
+describe("Codex login (HUB-03, Q10)", () => {
+  it("signs in by device code through the app and shows the code", async () => {
+    const { user } = renderApp({ scenario: "empty", route: "/providers/clis" });
+    await ready();
+    const codex = (await screen.findByText("Codex")).closest("li") as HTMLElement;
+    await user.click(within(codex).getByRole("button", { name: "Conectar" }));
+    await user.click(await screen.findByRole("button", { name: "Entendi, conectar" }));
+    await user.click(await screen.findByRole("button", { name: "Entrar no Codex" }));
+    expect(await screen.findByText("ABCD-1234")).toBeTruthy();
+    expect(screen.getByText("Abrir a página de login")).toBeTruthy();
+  });
+});

@@ -142,6 +142,8 @@ pub struct Core {
     bridge: tokio::sync::OnceCell<oly_agents::bridge::Bridge>,
     /// Running and waiting agents per subscription (SRS §8.3).
     slots: gate::Slots,
+    /// Codex device-code logins waiting for the owner, by provider (M3).
+    logins: Mutex<HashMap<String, tokio::task::JoinHandle<()>>>,
 }
 
 impl Core {
@@ -204,6 +206,7 @@ impl Core {
             mcp: std::sync::OnceLock::new(),
             bridge: tokio::sync::OnceCell::new(),
             slots: Default::default(),
+            logins: Mutex::default(),
         });
         let _ = core.mcp.set(mcp::manager(Arc::downgrade(&core)));
         // Servers started "always" come up once the vault opens (here or on unlock).

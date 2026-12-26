@@ -13,6 +13,8 @@ use oly_secrets::{MasterKeySource, Redactor};
 use crate::fake::{FakeConnector, FakeHost, MemoryKeyStore, Step, TestCore, temp_dir};
 use crate::{Core, CoreConfig, CoreEvent, EventSink, FAMILIES, SocketOwner};
 
+#[cfg(target_os = "linux")]
+mod codex_fake;
 mod real_anthropic;
 mod real_claude_cli;
 

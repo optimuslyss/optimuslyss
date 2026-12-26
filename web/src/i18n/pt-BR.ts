@@ -687,6 +687,11 @@ export const ptBR = {
   "chat.msg.waitingSlot": "Na fila: a assinatura do {{vendor}} já está com {{limit}} agentes trabalhando. Começa assim que um terminar.",
   "settings.cliSlots.label": "Agentes ao mesmo tempo por assinatura",
   "settings.cliSlots.hint": "Vale para cada CLI com assinatura (Claude Code, Codex...). Acima disso, os pedidos esperam na fila.",
+  "clis.login.codex": "O {{cli}} precisa entrar na sua conta do ChatGPT pelo app. O login fica numa pasta só do app, e o do terminal continua como está.",
+  "clis.login.start": "Entrar no {{cli}}",
+  "clis.login.code": "Digite este código na página do ChatGPT:",
+  "clis.login.open": "Abrir a página de login",
+  "errors.cli_login_not_allowed": "O app não faz o login deste CLI. Entre pelo próprio CLI num terminal.",
 } as const;
 
 export type MessageKey = keyof typeof ptBR;
