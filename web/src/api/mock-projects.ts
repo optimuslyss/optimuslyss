@@ -160,6 +160,7 @@ export class Projects {
       }
       case "project.agents_set": {
         const p = params as ProjectAgentsSetParams;
+        if (p.agent_ids.some((id) => !this.#project(p.project_id).agent_ids.includes(id))) await this.#ask();
         return Object.assign(this.#project(p.project_id), { agent_ids: p.agent_ids });
       }
       case "project.access_get":
@@ -215,6 +216,7 @@ export class Projects {
         const f = this.#folder(p.workspace_id);
         if (this.#host.busy(p.workspace_id)) throw err("workspace_busy");
         if (f.uncommitted && !p.discard) throw err("workspace_has_work", { files: String(f.uncommitted), commits: "0" });
+        if (f.uncommitted) await this.#ask();
         this.folders.delete(p.workspace_id);
         return {};
       }

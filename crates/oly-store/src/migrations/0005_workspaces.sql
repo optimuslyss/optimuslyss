@@ -26,3 +26,11 @@ ALTER TABLE agents ADD COLUMN kind TEXT NOT NULL DEFAULT 'bot' CHECK(kind IN ('b
 ALTER TABLE projects ADD COLUMN direct_agent_id TEXT REFERENCES agents(id);
 -- "Confio neste projeto": what its folder holds counts as clean content.
 ALTER TABLE projects ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0 CHECK(trusted IN (0, 1));
+
+-- As `work_taint`, for a project session's folder: what a conversation that read
+-- outside content wrote there. Counts in a trusted project; trusting it again clears it.
+CREATE TABLE workspace_taint (
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  path TEXT NOT NULL,
+  PRIMARY KEY(workspace_id, path)
+) WITHOUT ROWID;

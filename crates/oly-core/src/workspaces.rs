@@ -9,7 +9,7 @@ use oly_domain::{ApiError, ModelRef};
 use oly_store::repo::agents::{self, AgentRow};
 use oly_store::repo::projects::{self, ProjectRow};
 use oly_store::repo::workspaces::{self, NewBranch, ProjectAccess, WorkspaceRow};
-use oly_store::repo::{grants, threads};
+use oly_store::repo::{grants, threads, work_taint};
 
 use crate::agents::{Icon, private_dir, tilde};
 use crate::git::{self, Change, Commit, Git, Published, Repo};
@@ -22,8 +22,11 @@ use crate::{Core, store_err};
 pub(crate) struct SessionFolder {
     /// Its own branch and `.git`; `false` in the project's own folder.
     pub worktree: bool,
+    pub workspace_id: String,
     /// "Confio neste projeto": the folder's content counts as clean.
     pub trusted: bool,
+    /// The project has hooks, which a commit runs.
+    pub hooks: bool,
     /// More to read, for the sandbox only: the objects the worktree shares.
     pub read: Vec<PathBuf>,
     /// Git's variables ([`git::agent_env`]).
@@ -204,13 +207,18 @@ impl Core {
         );
         let mut read = Vec::new();
         let mut envs = git::agent_env(None);
+        let mut hooks = false;
         if let Some((git, repo)) = self.repo_at(Path::new(&project.root_path)) {
             envs = git::agent_env(git.identity(&repo).await?.as_ref());
-            read.push(if w.worktree {
-                repo.common.join("objects")
+            // One inside the repository is the session's own copy.
+            let folder = path.join(git.hooks(&repo).await?);
+            hooks = git::has_hooks(&folder) || git::has_hooks(&path.join(".git/hooks"));
+            if w.worktree {
+                read.push(repo.common.join("objects"));
+                read.push(repo.common.join("hooks"));
             } else {
-                repo.common
-            });
+                read.push(repo.common);
+            }
         }
         if let Some(branch) = &w.branch {
             note.push_str(&format!(
@@ -222,7 +230,9 @@ impl Core {
             path,
             Some(SessionFolder {
                 worktree: w.worktree,
+                workspace_id: w.id,
                 trusted: access.trusted,
+                hooks,
                 read,
                 envs,
                 note,
@@ -380,16 +390,6 @@ impl Core {
             .await
             .map_err(store_err)?;
         if !allowed.contains(&agent_id) {
-            let (bot, name) = (visible(&agent.name), visible(&project.name));
-            let folder = visible(&tilde(&project.root_path));
-            self.confirm(
-                ("Autorizar no projeto", "Allow in the project"),
-                (
-                    format!("O bot \"{bot}\" vai poder ler e alterar o projeto \"{name}\":\n\n• {folder}\n• os worktrees das sessões dele"),
-                    format!("The bot \"{bot}\" will be able to read and change the project \"{name}\":\n\n• {folder}\n• the worktrees of its sessions"),
-                ),
-            )
-            .await?;
             allowed.push(agent_id.clone());
             self.project_agents_set(&project.id, allowed).await?;
         }
@@ -650,7 +650,10 @@ impl Core {
         let tmp = self.tmp()?;
         let mut files = git.changes(&repo, base, &tmp.0).await?;
         let commits = match base {
-            Some(b) => git.commits(&repo, b).await?,
+            Some(b) => {
+                let tip = git.tip(&repo, w.branch.as_deref()).await?;
+                git.commits(&repo, b, &tip).await?
+            }
             None => vec![],
         };
         let published = if commits.is_empty() || self.workspace_busy(id).await? {
@@ -702,13 +705,27 @@ impl Core {
         }
         let project = self.project_repo(&w).await.ok();
         if let Ok(path) = self.live_workspace(&w) {
-            if !discard {
-                let (files, commits) = self.only_here(&w, &path).await?;
-                if files + commits > 0 {
+            // A repository too broken to read may still hold work: ask as if it did.
+            let work = self.only_here(&w, &path).await;
+            let (files, commits) = match &work {
+                Ok((f, c)) => (f.to_string(), c.to_string()),
+                Err(_) => ("?".into(), "?".into()),
+            };
+            if !matches!(work, Ok((0, 0))) {
+                if !discard {
                     return Err(ApiError::new("workspace_has_work")
-                        .with_param("files", files.to_string())
-                        .with_param("commits", commits.to_string()));
+                        .with_param("files", files)
+                        .with_param("commits", commits));
                 }
+                let branch = visible(w.branch.as_deref().unwrap_or_default());
+                self.confirm(
+                    ("Descartar trabalho", "Discard work"),
+                    (
+                        format!("Apagar de vez o worktree \"{branch}\"?\n\n• arquivos sem commit: {files}\n• commits que não chegaram ao projeto: {commits}"),
+                        format!("Delete the worktree \"{branch}\" for good?\n\n• files not committed: {files}\n• commits that did not reach the project: {commits}"),
+                    ),
+                )
+                .await?;
             }
             // Only ever a folder the app made, under its own root.
             let root = std::fs::canonicalize(self.worktrees_root())
@@ -740,7 +757,8 @@ impl Core {
         let tmp = self.tmp()?;
         let files = git.changes(&repo, None, &tmp.0).await?.len();
         let base = w.base_sha.as_deref().unwrap_or_default();
-        let commits = git.commits(&repo, base).await?.len();
+        let tip = git.tip(&repo, w.branch.as_deref()).await?;
+        let commits = git.commits(&repo, base, &tip).await?.len();
         let safe =
             commits == 0 || matches!(self.workspace_publish(w).await?, Some(Published::At(_)));
         Ok((files, if safe { 0 } else { commits }))
@@ -798,10 +816,13 @@ impl Core {
             )
             .await?;
         }
-        let id = project_id.to_owned();
+        let (id, was_trusted) = (project_id.to_owned(), old.trusted);
         self.store
             .write(move |tx| {
                 workspaces::set_trusted(tx, &id, trusted)?;
+                if trusted && !was_trusted {
+                    work_taint::clear_project(tx, &id)?;
+                }
                 match &access.direct_agent_id {
                     Some(a) => grants::set_exec(tx, a, direct_exec).map(|_| ()),
                     None => Ok(()),

@@ -112,10 +112,11 @@ impl Fixture {
     /// A command of the agent in its session, in the sandbox `shell_run` gives it.
     async fn agent(&self, branch: &str, script: &str) -> ShellResult {
         let cwd = self.dir.join("wt").join(branch);
+        let common = self.repo("site").common;
         let mut policy = oly_sandbox::SpawnPolicy {
             read_exec: SYSTEM_DIRS.iter().map(PathBuf::from).collect(),
             read_write: vec![cwd.clone(), "/dev/null".into()],
-            read_only: vec![self.repo("site").common.join("objects")],
+            read_only: ["objects", "hooks"].map(|d| common.join(d)).into(),
             network: false,
             tcp: oly_sandbox::ExtraTcp::None,
             envs: agent_env(Some(&("Dona".into(), "dona@example.com".into()))),
@@ -220,7 +221,11 @@ async fn an_agent_commits_rebases_and_deletes_branches_in_its_own_worktree() {
     assert_ne!(first, second);
     assert_eq!(f.at("site", &["rev-parse", "fix-a"]).await.trim(), second);
     assert_eq!(f.at("site", &["rev-parse", "main"]).await.trim(), base);
-    let commits = f.git.commits(&f.repo("wt/fix-a"), &base).await.unwrap();
+    let commits = f
+        .git
+        .commits(&f.repo("wt/fix-a"), &base, "HEAD")
+        .await
+        .unwrap();
     assert_eq!(commits[0].subject, "trocado");
     f.agent("fix-a", &format!("git reset -q --hard {base}"))
         .await;
@@ -345,6 +350,8 @@ async fn branch_names_come_from_git_and_never_look_like_options() {
 async fn the_apps_commands_run_nothing_the_repository_names() {
     let f = Fixture::new().await;
     let base = f.session("fix").await.unwrap();
+    f.write("wt/fix/n.txt", "1");
+    f.commit("wt/fix", "um").await;
     let mark = f.dir.join("wt/fix/RODOU");
     let run = format!("touch {}; true", mark.display());
     for key in [
@@ -355,7 +362,7 @@ async fn the_apps_commands_run_nothing_the_repository_names() {
     ] {
         f.at("wt/fix", &["config", key, &run]).await;
     }
-    f.write("wt/fix/.gitattributes", "*.txt diff=x\n");
+    f.write("wt/fix/.gitattributes", "*.txt diff=x filter=x\n");
     f.write(
         "wt/fix/.git/hooks/reference-transaction",
         &format!("#!/bin/sh\n{run}\n"),
@@ -368,6 +375,9 @@ async fn the_apps_commands_run_nothing_the_repository_names() {
         ("remote.evil.uploadpack", run.as_str()),
         ("uploadpack.packObjectsHook", run.as_str()),
         ("core.alternateRefsCommand", run.as_str()),
+        ("filter.x.clean", run.as_str()),
+        ("filter.x.process", run.as_str()),
+        ("filter.x.required", "true"),
     ] {
         f.at("wt/fix", &["config", key, value]).await;
     }
@@ -378,11 +388,66 @@ async fn the_apps_commands_run_nothing_the_repository_names() {
         .diff(&f.repo("wt/fix"), Some(&base), find(&c, "a.txt"), &tmp)
         .await
         .unwrap();
-    assert!(!mark.exists());
-    f.commit("wt/fix", "um").await;
     let p = f.publish("fix", None).await;
     assert!(matches!(p, Some(Published::At(_))));
     assert!(!mark.exists());
+}
+
+/// A downloaded folder whose `.git` is a file naming any place on the machine.
+#[tokio::test]
+async fn a_git_file_counts_only_when_the_place_it_names_points_back() {
+    let f = Fixture::new().await;
+    std::fs::create_dir_all(f.dir.join("isca")).unwrap();
+    std::fs::create_dir_all(f.dir.join("docs")).unwrap();
+    f.at(
+        "site",
+        &["worktree", "add", "--quiet", "-b", "lado", "../lado"],
+    )
+    .await;
+    let real = f.dir.join("site/.git/worktrees/lado");
+    for named in [f.dir.join("docs"), f.dir.join("site/.git"), real] {
+        f.write("isca/.git", &format!("gitdir: {}\n", named.display()));
+        assert_eq!(Git::open(&f.dir.join("isca")), None, "{named:?}");
+    }
+    #[cfg(unix)]
+    {
+        // A pipe where a file should be does not hold the app.
+        let g = f.dir.join("isca/g");
+        std::fs::create_dir(&g).unwrap();
+        f.write("isca/.git", "gitdir: g\n");
+        let mode = rustix::fs::Mode::from_raw_mode(0o600);
+        let kind = rustix::fs::FileType::Fifo;
+        rustix::fs::mknodat(rustix::fs::CWD, g.join("gitdir"), kind, mode, 0).unwrap();
+        assert_eq!(Git::open(&f.dir.join("isca")), None);
+    }
+}
+
+#[test]
+fn a_login_in_the_address_stays_with_the_owner() {
+    for (url, clean) in [
+        (
+            "https://dona:TOKEN@github.com/dona/site.git",
+            "https://github.com/dona/site.git",
+        ),
+        (
+            "https://TOKEN@github.com/dona/site",
+            "https://github.com/dona/site",
+        ),
+        (
+            "https://github.com/dona/site@2",
+            "https://github.com/dona/site@2",
+        ),
+        (
+            "git@github.com:dona/site.git",
+            "git@github.com:dona/site.git",
+        ),
+        (
+            "ssh://git@github.com/dona/site.git",
+            "ssh://git@github.com/dona/site.git",
+        ),
+    ] {
+        assert_eq!(without_login(url), clean);
+    }
 }
 
 /// The project's folder may itself be a git worktree (as in this repository's own setup).

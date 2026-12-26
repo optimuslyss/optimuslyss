@@ -422,11 +422,11 @@ impl CoreToolHost {
         })
     }
 
-    /// `git add` and `git commit` of a session in its own worktree, with no card: the
-    /// commit stays in a folder the agent writes freely, and a hook of the project
-    /// runs in the same sandbox, with no network and nothing else to write. Only
-    /// what this host runs itself (a CLI's shell has network and its own login) and
-    /// only under full isolation.
+    /// `git add` and `git commit` of a session in its own worktree, with no card: they
+    /// run with [`crate::git::plain_commit_env`], so nothing the agent wrote runs and
+    /// the commit stays in a folder it writes freely. A project with hooks asks, since
+    /// a hook may call a script of the repository. Only what this host runs itself (a
+    /// CLI's shell has network and its own login) and only under full isolation.
     fn commits_in_worktree(
         &self,
         argv: &[String],
@@ -434,7 +434,10 @@ impl CoreToolHost {
         network: bool,
         shell_syntax: bool,
     ) -> bool {
-        let own = self.session.as_ref().is_some_and(|s| s.worktree);
+        let own = self
+            .session
+            .as_ref()
+            .is_some_and(|s| s.worktree && !s.hooks);
         let git = argv.first().is_some_and(|p| {
             Path::new(p).file_name().is_some_and(|n| n == "git")
                 && SYSTEM_DIRS.iter().any(|d| Path::new(p).starts_with(d))
@@ -874,12 +877,21 @@ impl CoreToolHost {
         );
     }
 
-    /// `path` relative to the agent's work folder, as the marks name it. `None` in a
-    /// project session: the marks are about the agent's own folder.
+    /// Marks what this turn writes at `rel` as possible outside content.
+    async fn taint(&self, rel: String) -> Result<(), ApiError> {
+        let Some(s) = &self.session else {
+            return self.core.taint_work(&self.agent_id, rel).await;
+        };
+        let id = s.workspace_id.clone();
+        self.core
+            .store
+            .write(move |tx| work_taint::mark_workspace(tx, &id, &rel))
+            .await
+            .map_err(store_err)
+    }
+
+    /// `path` relative to the work folder, as the marks name it.
     fn in_work(&self, path: &Path) -> Option<String> {
-        if self.session.is_some() {
-            return None;
-        }
         let rel = path.strip_prefix(&self.work_dir).ok()?;
         let rel = rel.to_string_lossy().into_owned();
         // The same file under another case.
@@ -894,16 +906,20 @@ impl CoreToolHost {
     /// work folder, or was written there after some conversation read any.
     async fn untrusted(&self, path: &Path) -> bool {
         // A repository is outside content, unless the owner trusts the project.
-        if let Some(s) = &self.session {
-            return !(s.trusted && path.starts_with(&self.work_dir));
+        if self.session.as_ref().is_some_and(|s| !s.trusted) {
+            return true;
         }
         let Some(rel) = self.in_work(path) else {
             return true;
         };
         let agent = self.agent_id.clone();
+        let workspace = self.session.as_ref().map(|s| s.workspace_id.clone());
         self.core
             .store
-            .read(move |c| work_taint::covers(c, &agent, &rel))
+            .read(move |c| match workspace {
+                Some(w) => work_taint::covers_workspace(c, &w, &rel),
+                None => work_taint::covers(c, &agent, &rel),
+            })
             .await
             .unwrap_or(true)
     }
@@ -926,7 +942,7 @@ impl CoreToolHost {
         if tainted
             && let Op::Write { .. } | Op::Edit { .. } = &p.op
             && let Some(rel) = self.in_work(&p.op.path().unwrap_or_default())
-            && let Err(e) = self.core.taint_work(&self.agent_id, rel).await
+            && let Err(e) = self.taint(rel).await
         {
             return (refusal(&e.code), None);
         }
@@ -996,8 +1012,7 @@ impl CoreToolHost {
                     || self.untrusted(&self.work_dir).await;
                 // It may write anywhere in the folder, what it read included.
                 if (tainted || taints)
-                    && self.session.is_none()
-                    && let Err(e) = self.core.taint_work(&self.agent_id, String::new()).await
+                    && let Err(e) = self.taint(String::new()).await
                 {
                     return (refusal(&e.code), None);
                 }
@@ -1023,7 +1038,18 @@ impl CoreToolHost {
                         .collect(),
                     network,
                     tcp: oly_sandbox::ExtraTcp::None,
-                    envs: self.session.as_ref().map_or(vec![], |s| s.envs.clone()),
+                    envs: match &self.session {
+                        Some(s) if self.commits_in_worktree(&argv, &rules, network, false) => {
+                            let who = s.envs.iter().filter(|(k, _)| {
+                                k.starts_with("GIT_AUTHOR_") || k.starts_with("GIT_COMMITTER_")
+                            });
+                            let mut envs = crate::git::plain_commit_env(&self.work_dir);
+                            envs.extend(who.cloned());
+                            envs
+                        }
+                        Some(s) => s.envs.clone(),
+                        None => vec![],
+                    },
                     limits: oly_sandbox::Limits::AGENT,
                 };
                 shell::allow_program(&mut policy, &program);

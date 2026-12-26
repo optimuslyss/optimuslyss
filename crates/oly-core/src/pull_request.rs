@@ -113,10 +113,35 @@ impl Core {
         let (git, session) = self.session_repo(&w, &path).await?;
         let (_, project) = self.project_repo(&w).await?;
         let base = w.base_sha.as_deref().unwrap_or_default();
-        let commits = git.commits(&session, base).await?.len();
-        if commits == 0 {
+        let sha = match self.workspace_publish(&w).await? {
+            Some(Published::At(sha)) => sha,
+            Some(Published::CheckedOut) => {
+                return Err(ApiError::new("branch_checked_out").with_param("branch", &branch));
+            }
+            Some(Published::Moved) => {
+                return Err(ApiError::new("branch_moved").with_param("branch", &branch));
+            }
+            None => return Err(ApiError::new("nothing_to_publish")),
+        };
+        // What the owner saw in the panel is the folder as it is: it must be the branch.
+        if git.head(&session).await?.as_deref() != Some(&sha) {
+            return Err(ApiError::new("branch_elsewhere").with_param("branch", &branch));
+        }
+        // Read where the agent cannot write, from the very commit that goes out.
+        let commits = git.commits(&project, base, &sha).await?;
+        if commits.is_empty() {
             return Err(ApiError::new("nothing_to_publish"));
         }
+        let shown_max = 10;
+        let mut list: String = commits
+            .iter()
+            .take(shown_max)
+            .map(|c| format!("\n• {}", visible(&c.subject)))
+            .collect();
+        if commits.len() > shown_max {
+            list.push_str("\n• …");
+        }
+        let commits = commits.len();
         let origin = git
             .origin(&project)
             .await?
@@ -129,21 +154,12 @@ impl Core {
         if !auth.status.success() {
             return Err(ApiError::new("gh_logged_out"));
         }
-        let sha = match self.workspace_publish(&w).await? {
-            Some(Published::At(sha)) => sha,
-            Some(Published::CheckedOut) => {
-                return Err(ApiError::new("branch_checked_out").with_param("branch", &branch));
-            }
-            Some(Published::Moved) | None => {
-                return Err(ApiError::new("branch_moved").with_param("branch", &branch));
-            }
-        };
         let shown = visible(&branch);
         self.confirm(
             ("Abrir Pull Request", "Open a pull request"),
             (
-                format!("Enviar {commits} commit(s) de \"{shown}\" para github.com/{repo} e abrir o Pull Request?\n\n{}", visible(title)),
-                format!("Send {commits} commit(s) of \"{shown}\" to github.com/{repo} and open the pull request?\n\n{}", visible(title)),
+                format!("Enviar {commits} commit(s) de \"{shown}\" para github.com/{repo} e abrir o Pull Request \"{}\"?\n{list}", visible(title)),
+                format!("Send {commits} commit(s) of \"{shown}\" to github.com/{repo} and open the pull request \"{}\"?\n{list}", visible(title)),
             ),
         )
         .await?;

@@ -168,7 +168,8 @@ impl Core {
     }
 
     /// `project.agents_set`: the bots the owner authorises in the project.
-    /// Each must exist and not be archived. Audited; no folder is granted.
+    /// Each must exist and not be archived. A new one gets to read and change the
+    /// project in its sessions, so the native dialog asks first. Audited.
     pub async fn project_agents_set(
         &self,
         id: &str,
@@ -177,13 +178,34 @@ impl Core {
         let mut ids = agent_ids;
         ids.sort();
         ids.dedup();
+        let project = self.project_view(id).await?;
+        let mut new = String::new();
         for a in &ids {
             let row = self.agent_row(a).await.map_err(|_| invalid("agent_ids"))?;
+            if row.direct {
+                return Err(invalid("agent_ids"));
+            }
+            if project.agent_ids.contains(a) {
+                continue;
+            }
             if row.archived_at.is_some() {
                 return Err(ApiError::new("agent_archived"));
             }
+            new.push_str(&format!("\n• {}", crate::grants::visible(&row.name)));
         }
-        let project = self.project_view(id).await?;
+        if !new.is_empty() {
+            let name = crate::grants::visible(&project.row.name);
+            let folder = crate::agents::tilde(&project.row.root_path);
+            let folder = crate::grants::visible(&folder);
+            self.confirm(
+                ("Autorizar no projeto", "Allow in the project"),
+                (
+                    format!("Vão poder ler e alterar {folder} e os worktrees das sessões do projeto \"{name}\":\n{new}"),
+                    format!("Will be able to read and change {folder} and the worktrees of the sessions of the project \"{name}\":\n{new}"),
+                ),
+            )
+            .await?;
+        }
         let (i, log, name) = (id.to_owned(), self.audit_log()?, project.row.name.clone());
         self.store
             .write(move |tx| {

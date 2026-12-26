@@ -81,6 +81,8 @@ pub struct Git {
 /// are no keys to sign with, no editor and no terminal.
 pub fn agent_env(identity: Option<&(String, String)>) -> Vec<(String, String)> {
     let config = [
+        // A folder shaped like a bare repository is not one, unless named.
+        ("safe.bareRepository", "explicit"),
         ("core.excludesFile", "/dev/null"),
         ("core.attributesFile", "/dev/null"),
         ("commit.gpgSign", "false"),
@@ -110,6 +112,61 @@ pub fn agent_env(identity: Option<&(String, String)>) -> Vec<(String, String)> {
         }
     }
     envs
+}
+
+/// The variables of a `git add` or `git commit` that needs no card: this repository
+/// and no other, and nothing the agent could have written runs (hooks, `fsmonitor`).
+pub fn plain_commit_env(root: &Path) -> Vec<(String, String)> {
+    let mut envs = agent_env(None);
+    let dir = |p: PathBuf| p.to_string_lossy().into_owned();
+    envs.push(("GIT_DIR".into(), dir(root.join(".git"))));
+    envs.push(("GIT_WORK_TREE".into(), dir(root.to_owned())));
+    let count = envs
+        .iter()
+        .find(|(k, _)| k == "GIT_CONFIG_COUNT")
+        .and_then(|(_, v)| v.parse::<usize>().ok())
+        .unwrap_or_default();
+    let more = [("core.hooksPath", "/dev/null"), ("core.fsmonitor", "false")];
+    for (i, (k, v)) in (count..).zip(more) {
+        envs.push((format!("GIT_CONFIG_KEY_{i}"), k.into()));
+        envs.push((format!("GIT_CONFIG_VALUE_{i}"), v.into()));
+    }
+    envs.retain(|(k, _)| k != "GIT_CONFIG_COUNT");
+    envs.push(("GIT_CONFIG_COUNT".into(), (count + more.len()).to_string()));
+    envs
+}
+
+/// A short text file of a repository, read without following a link or waiting on
+/// a pipe left in its place.
+fn small_file(path: &Path) -> Option<String> {
+    use std::io::Read;
+    if !std::fs::symlink_metadata(path).ok()?.is_file() {
+        return None;
+    }
+    #[cfg(unix)]
+    let file = {
+        use rustix::fs::{Mode, OFlags, open};
+        let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+        std::fs::File::from(open(path, flags, Mode::empty()).ok()?)
+    };
+    #[cfg(not(unix))]
+    let file = std::fs::File::open(path).ok()?;
+    let mut text = String::new();
+    file.metadata().ok().filter(std::fs::Metadata::is_file)?;
+    file.take(4096).read_to_string(&mut text).ok()?;
+    Some(text)
+}
+
+/// `url` without a user or a token: what a session (and the model) may read.
+fn without_login(url: &str) -> String {
+    match url.split_once("://") {
+        Some((scheme @ ("http" | "https"), rest)) => {
+            let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+            let host = host.rsplit('@').next().unwrap_or(host);
+            format!("{scheme}://{host}/{path}")
+        }
+        _ => url.to_owned(),
+    }
 }
 
 fn failed(r: &ShellResult) -> ApiError {
@@ -142,6 +199,9 @@ struct Scope<'a> {
     write: Vec<&'a Path>,
     read: Vec<&'a Path>,
     envs: Vec<(&'static str, String)>,
+    /// Settings that win over the repository's, by names it chose
+    /// (`GIT_CONFIG_COUNT` in `envs` says how many).
+    config: Vec<(&'a str, &'static str)>,
     /// The owner's own git configuration (`user.name`): only to read it.
     owner_config: bool,
 }
@@ -175,6 +235,10 @@ impl Git {
             envs.push(("GIT_CONFIG_GLOBAL".into(), "/dev/null".into()));
         }
         envs.extend(scope.envs.into_iter().map(|(k, v)| (k.to_owned(), v)));
+        for (i, (k, v)) in scope.config.into_iter().enumerate() {
+            envs.push((format!("GIT_CONFIG_KEY_{i}"), k.to_owned()));
+            envs.push((format!("GIT_CONFIG_VALUE_{i}"), v.to_owned()));
+        }
         let mut policy = oly_sandbox::SpawnPolicy {
             read_exec: SYSTEM_DIRS.iter().map(PathBuf::from).collect(),
             read_write,
@@ -197,6 +261,8 @@ impl Git {
             "maintenance.auto=false",
             "-c",
             "core.quotePath=false",
+            "-c",
+            "safe.bareRepository=explicit",
             "-c",
             "core.excludesFile=/dev/null",
             "-c",
@@ -231,12 +297,13 @@ impl Git {
         Ok(r.stdout)
     }
 
-    /// `None` when `root` is not the top of a repository. The caller checks
-    /// `common` and `dir` against the deny list: a `.git` file can name any folder.
+    /// `None` when `root` is not the top of a repository. A `.git` file (a git
+    /// worktree) counts only when the place it names points back at `root`: otherwise
+    /// a downloaded folder could name any other one. The caller also checks `dir` and
+    /// `common` against the deny list.
     pub fn open(root: &Path) -> Option<Repo> {
         let git = root.join(".git");
-        let meta = std::fs::symlink_metadata(&git).ok()?;
-        if meta.is_dir() {
+        if std::fs::symlink_metadata(&git).ok()?.is_dir() {
             return Some(Repo {
                 root: root.to_owned(),
                 dir: git.clone(),
@@ -244,16 +311,13 @@ impl Git {
                 shared: None,
             });
         }
-        if !meta.is_file() || meta.len() > 4096 {
+        let real = |base: &Path, p: &str| std::fs::canonicalize(base.join(p.trim())).ok();
+        let dir = real(root, small_file(&git)?.strip_prefix("gitdir:")?)?;
+        let back = real(&dir, &small_file(&dir.join("gitdir"))?)?;
+        if back != std::fs::canonicalize(&git).ok()? {
             return None;
         }
-        let real = |base: &Path, p: &str| std::fs::canonicalize(base.join(p.trim())).ok();
-        let named = std::fs::read_to_string(&git).ok()?;
-        let dir = real(root, named.strip_prefix("gitdir:")?)?;
-        let common = match std::fs::read_to_string(dir.join("commondir")) {
-            Ok(c) => real(&dir, &c)?,
-            Err(_) => dir.clone(),
-        };
+        let common = real(&dir, &small_file(&dir.join("commondir"))?)?;
         Some(Repo {
             root: root.to_owned(),
             dir,
@@ -289,6 +353,17 @@ impl Git {
 
     pub async fn head(&self, repo: &Repo) -> Result<Option<String>, ApiError> {
         self.commit_of(repo, "HEAD").await
+    }
+
+    /// Where a session's work is: its branch, which is what goes out, or `HEAD` when
+    /// the agent renamed or deleted it.
+    pub async fn tip(&self, repo: &Repo, branch: Option<&str>) -> Result<String, ApiError> {
+        if let Some(b) = branch
+            && let Some(sha) = self.commit_of(repo, &format!("refs/heads/{b}")).await?
+        {
+            return Ok(sha);
+        }
+        Ok("HEAD".to_owned())
     }
 
     /// Local branches, the checked out one first.
@@ -336,7 +411,24 @@ impl Git {
         let args = ["config", "--get", "remote.origin.url"];
         let r = self.try_run(&repo.root, &args, Self::reads(repo)).await?;
         let url = r.stdout.trim();
-        Ok((!url.is_empty()).then(|| url.to_owned()))
+        Ok((!url.is_empty()).then(|| without_login(url)))
+    }
+
+    /// Where the project keeps its hooks: `core.hooksPath` when it is a folder of the
+    /// repository (it is the session's own copy then), else `.git/hooks`.
+    pub async fn hooks(&self, repo: &Repo) -> Result<PathBuf, ApiError> {
+        let args = ["config", "--local", "--get", "core.hooksPath"];
+        let r = self.try_run(&repo.root, &args, Self::reads(repo)).await?;
+        let named = PathBuf::from(r.stdout.trim());
+        let inside = !named.as_os_str().is_empty()
+            && named
+                .components()
+                .all(|c| matches!(c, std::path::Component::Normal(_)));
+        Ok(if inside {
+            named
+        } else {
+            repo.common.join("hooks")
+        })
     }
 
     /// A session's folder: a light clone at `dest` on the new `branch`, from the
@@ -420,7 +512,11 @@ impl Git {
         };
         let args = ["switch", "--quiet", "--no-track", "-c", branch, base_sha];
         self.run(dest, &args, inside()).await?;
-        copy_hooks(&repo.common.join("hooks"), &dest.join(".git").join("hooks"));
+        // The project's hooks, by reference: a copy would bring in whatever a link
+        // put in their place.
+        let hooks = self.hooks(repo).await?;
+        let args = ["config", "core.hooksPath", text(&hooks)?];
+        self.run(dest, &args, inside()).await?;
         let mut scope = Self::reads(repo);
         scope.write.push(&repo.common);
         let pin = format!("{PIN}{pin}");
@@ -450,6 +546,20 @@ impl Git {
         args: &[&str],
     ) -> Result<String, ApiError> {
         private_dir(&tmp.join("objects")).map_err(|_| ApiError::new("internal"))?;
+        // A filter is a program the repository names. Turned off by name: there is no
+        // switch for all. An LFS file shows as its pointer.
+        let args_f = [
+            "config",
+            "--name-only",
+            "-z",
+            "--get-regexp",
+            r"^filter\..*\.(clean|smudge|process|required)$",
+        ];
+        let named = self
+            .try_run(&repo.root, &args_f, Self::reads(repo))
+            .await?
+            .stdout;
+        let filters: Vec<&str> = named.split('\0').filter(|k| !k.is_empty()).collect();
         let scope = || {
             let mut s = Self::reads(repo);
             s.write.push(tmp);
@@ -463,7 +573,21 @@ impl Git {
                     "GIT_ALTERNATE_OBJECT_DIRECTORIES",
                     repo.common.join("objects").display().to_string(),
                 ),
+                ("GIT_CONFIG_COUNT", filters.len().to_string()),
             ];
+            s.config = filters
+                .iter()
+                .map(|k| {
+                    (
+                        *k,
+                        if k.ends_with(".required") {
+                            "false"
+                        } else {
+                            ""
+                        },
+                    )
+                })
+                .collect();
             s
         };
         if !tmp.join("index").exists() {
@@ -541,9 +665,14 @@ impl Git {
         Ok((body.lines().count() <= MAX_DIFF_LINES).then(|| body.to_owned()))
     }
 
-    /// The session's commits, newest first.
-    pub async fn commits(&self, repo: &Repo, base: &str) -> Result<Vec<Commit>, ApiError> {
-        let range = format!("{base}..HEAD");
+    /// The commits of `tip` since `base`, newest first.
+    pub async fn commits(
+        &self,
+        repo: &Repo,
+        base: &str,
+        tip: &str,
+    ) -> Result<Vec<Commit>, ApiError> {
+        let range = format!("{base}..{tip}");
         let args = ["log", MAX_COMMITS, "--format=%H %s", &range, "--"];
         let out = self.run(&repo.root, &args, Self::reads(repo)).await?;
         Ok(out
@@ -643,21 +772,14 @@ impl Git {
     }
 }
 
-/// The project's own hooks, so the session's commits pass through them (inside its
-/// sandbox). Regular executable files only.
-fn copy_hooks(from: &Path, to: &Path) {
-    let Ok(entries) = std::fs::read_dir(from) else {
-        return;
-    };
-    let _ = std::fs::create_dir_all(to);
-    for e in entries.flatten() {
-        let name = e.file_name();
-        let sample = name.to_string_lossy().ends_with(".sample");
-        // `DirEntry::metadata` does not follow links.
-        if !sample && e.metadata().is_ok_and(|m| m.is_file() && m.len() < 1 << 20) {
-            let _ = std::fs::copy(e.path(), to.join(name));
-        }
-    }
+/// Some hook would run in `folder`: a file that is not one of git's samples.
+pub fn has_hooks(folder: &Path) -> bool {
+    std::fs::read_dir(folder).is_ok_and(|entries| {
+        entries.flatten().any(|e| {
+            let sample = e.file_name().to_string_lossy().ends_with(".sample");
+            !sample && e.file_type().is_ok_and(|t| !t.is_dir())
+        })
+    })
 }
 
 /// `git diff --raw --numstat -z`: the raw records, then the counts of the same files.

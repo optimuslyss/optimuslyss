@@ -669,6 +669,9 @@ impl Core {
             .and_then(|m| m.max_output)
             .unwrap_or(DEFAULT_MAX_OUTPUT_TOKENS);
         let (work_dir, session) = self.turn_folder(&sent.thread_id, &agent).await?;
+        // In a repository the owner does not trust, the very first command could run
+        // what the repository says (a build script, git's own configuration).
+        let tainted = tainted || session.as_ref().is_some_and(|s| !s.trusted);
         let mut system = built.system;
         if let Some(s) = &session {
             system.push_str(&s.note);
