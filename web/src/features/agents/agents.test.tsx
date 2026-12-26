@@ -134,7 +134,7 @@ describe("agents: profile and avatar (5.4, 5.4.1, 5.12)", () => {
     expect(within(group).getByRole("radio", { name: "Cilindro" })).toHaveProperty("checked", true);
     for (const size of [64, 40, 32, 20]) expect(within(dialog).getByRole("img", { name: `Prévia em ${size} pixels` })).toBeTruthy();
     await expectAccessible(dialog);
-    await user.click(within(group).getByRole("radio", { name: "Segurança" }));
+    await user.click(within(group).getByRole("radio", { name: "Icosaedro" }));
     const hex = within(dialog).getByRole("textbox", { name: /Cor do avatar/ });
     await user.clear(hex);
     await user.type(hex, "#123abc{Enter}");
