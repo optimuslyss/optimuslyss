@@ -283,6 +283,8 @@ pub async fn thread_delete(ctx: &CallContext, params: ThreadRef) -> Result<Empty
 /// `task.cancel`: stops the turn (the HTTP stream is dropped) and saves the
 /// partial answer. Cancelling a finished task is a no-op.
 pub async fn task_cancel(ctx: &CallContext, params: TaskRef) -> Result<Empty, ApiError> {
+    // A cancelled task takes the tasks delegated under it along (PRJ-03).
+    ctx.core.cancel_tree(&params.task_id).await;
     ctx.core.task_cancel(&params.task_id);
     Ok(Empty {})
 }

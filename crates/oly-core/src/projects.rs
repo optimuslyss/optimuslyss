@@ -206,6 +206,43 @@ impl Core {
     }
 }
 
+impl Core {
+    /// `project.timeline`: newest first; the cursor is `<at>|<id>` of the last entry.
+    pub async fn project_timeline(
+        &self,
+        project_id: &str,
+        agent_id: Option<String>,
+        cursor: Option<String>,
+        limit: u32,
+    ) -> Result<(Vec<projects::TimelineRow>, Option<String>), ApiError> {
+        let p = project_id.to_owned();
+        let rows = self
+            .store
+            .read(move |c| {
+                let before = cursor.as_deref().and_then(|s| s.split_once('|'));
+                projects::timeline_page(c, &p, agent_id.as_deref(), before, limit)
+            })
+            .await
+            .map_err(store_err)?;
+        let next = (rows.len() as u32 == limit)
+            .then(|| rows.last().map(|r| format!("{}|{}", r.at, r.id)))
+            .flatten();
+        Ok((rows, next))
+    }
+
+    /// `task.list`: the newest 200 tasks of a project.
+    pub async fn task_list(
+        &self,
+        project_id: &str,
+    ) -> Result<Vec<oly_store::repo::tasks::TaskRow>, ApiError> {
+        let p = project_id.to_owned();
+        self.store
+            .read(move |c| oly_store::repo::tasks::list_for_project(c, &p, 200))
+            .await
+            .map_err(store_err)
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)] // a test folder
 mod tests {

@@ -1508,6 +1508,7 @@ mod tests {
             refused: Default::default(),
             stopped: Default::default(),
             mcp_tools: bound,
+            team: None,
         };
         assert!(host.specs().iter().any(|s| s.name == "mcp__srv__echo"));
         let call = ToolCall {

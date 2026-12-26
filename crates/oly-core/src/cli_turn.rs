@@ -320,6 +320,7 @@ impl Core {
             refused: Default::default(),
             stopped: Default::default(),
             mcp_tools: self.bound_tools(&agent.id).await,
+            team: self.team_ctx(sent).await,
         });
         let rules = host.rules().await?;
         let bridge = self.bridge().await?;

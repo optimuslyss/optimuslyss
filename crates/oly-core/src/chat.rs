@@ -30,6 +30,8 @@ pub struct Sent {
     pub text: String,
     /// The thread's agent.
     pub agent_id: String,
+    /// The project of the thread, if any (M3).
+    pub project_id: Option<String>,
 }
 
 /// A turn in flight: its thread, its cancel token and what was sent so far
@@ -113,6 +115,32 @@ impl Core {
         model: Option<ModelRef>,
         reasoning: Option<ReasoningEffort>,
     ) -> Result<Sent, ApiError> {
+        self.start_turn(
+            thread_id,
+            agent_id,
+            text,
+            model,
+            reasoning,
+            tasks::TaskOrigin::default(),
+            "app",
+        )
+        .await
+    }
+
+    /// A turn of an agent with its origin (M3): a chat, a project request or
+    /// a delegated task. A new thread is created in `origin.project_id` on
+    /// `channel`; an existing thread gives its project to the task.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn start_turn(
+        self: &Arc<Self>,
+        thread_id: Option<String>,
+        agent_id: Option<String>,
+        text: String,
+        model: Option<ModelRef>,
+        reasoning: Option<ReasoningEffort>,
+        mut origin: tasks::TaskOrigin,
+        channel: &'static str,
+    ) -> Result<Sent, ApiError> {
         if text.trim().is_empty() || text.chars().count() > MAX_TEXT {
             return Err(ApiError::new("invalid_params").with_param("field", "text"));
         }
@@ -145,8 +173,8 @@ impl Core {
         let text = self.redactor.redact(&text);
         let saved_text = text.clone();
         let p = self.provider(&model.provider_id).await?;
-        // The policy gate (§8.5): a chat is the owner's, on the desktop.
-        self.gate(&p, crate::gate::OWNER, crate::gate::DESKTOP)?;
+        // The policy gate (§8.5): the principal is the root task's.
+        self.gate(&p, &origin.principal, crate::gate::DESKTOP)?;
         match p.status {
             ProviderStatus::Detected => return Err(ApiError::new("local_unconfirmed")),
             ProviderStatus::KeyLost => return Err(ApiError::new("key_lost")),
@@ -157,6 +185,13 @@ impl Core {
         }
         let (task_id, message_id, agent_message_id) = (new_id("tsk"), new_id("msg"), new_id("msg"));
         let new_thread = thread_id.is_none();
+        if let Some(t) = thread_id.clone() {
+            origin.project_id = self
+                .store
+                .read(move |c| threads::project_of(c, &t))
+                .await
+                .map_err(store_err)?;
+        }
         let thread_id = thread_id.unwrap_or_else(|| new_id("thr"));
         let token = CancellationToken::new();
         {
@@ -184,10 +219,17 @@ impl Core {
             let input = json!({"model": &model, "reasoning": reasoning});
             let running = turn_json(&task_id, &model, reasoning, TaskStatus::Running, p.billing);
             let owner = agent_id.clone();
+            let origin = origin.clone();
             self.store
                 .write(move |tx| {
                     if new_thread {
-                        threads::create(tx, &thr, &owner)?;
+                        threads::create_in(
+                            tx,
+                            &thr,
+                            &owner,
+                            origin.project_id.as_deref(),
+                            channel,
+                        )?;
                     } else {
                         let exists: bool = tx.query_row(
                             "SELECT EXISTS (SELECT 1 FROM threads WHERE id = ?1)",
@@ -219,7 +261,22 @@ impl Core {
                             },
                         },
                     )?;
-                    tasks::insert(
+                    if let Some(project) = &origin.project_id {
+                        let kind = if origin.parent_id.is_some() {
+                            "delegation"
+                        } else {
+                            "task.started"
+                        };
+                        oly_store::repo::projects::timeline_add(
+                            tx,
+                            project,
+                            kind,
+                            Some(&owner),
+                            &tsk,
+                            &title,
+                        )?;
+                    }
+                    tasks::insert_with(
                         tx,
                         &tasks::NewTask {
                             id: tsk,
@@ -229,6 +286,7 @@ impl Core {
                             input,
                             status: TaskStatus::Running,
                         },
+                        &origin,
                     )
                 })
                 .await
@@ -255,6 +313,7 @@ impl Core {
             agent_message_id,
             text,
             agent_id: agent_id.clone(),
+            project_id: origin.project_id.clone(),
         };
         let s = sent.clone();
         let turn = tokio::spawn(async move { core.run(s, model, reasoning, token).await });
@@ -605,6 +664,7 @@ impl Core {
             refused: Default::default(),
             stopped: Default::default(),
             mcp_tools: self.bound_tools(&agent.id).await,
+            team: self.team_ctx(sent).await,
         };
         let req = TurnRequest {
             model: model.model_id.clone(),
@@ -1022,11 +1082,28 @@ impl Core {
             compaction: None,
             tainted,
         };
+        let project = sent.project_id.clone();
+        let agent = sent.agent_id.clone();
         let saved = self
             .store
             .write(move |tx| {
                 set_body(tx, &msg, &body)?;
                 tasks::set_status(tx, &tsk, status, code.as_deref(), None)?;
+                if let Some(project) = &project {
+                    let (kind, summary) = match status {
+                        TaskStatus::Done => ("task.done", body.text.clone()),
+                        TaskStatus::Cancelled => ("task.cancelled", String::new()),
+                        _ => ("task.failed", code.clone().unwrap_or_default()),
+                    };
+                    oly_store::repo::projects::timeline_add(
+                        tx,
+                        project,
+                        kind,
+                        Some(&agent),
+                        &tsk,
+                        &summary,
+                    )?;
+                }
                 if let Some(u) = &new_usage {
                     usage::insert(tx, u)?;
                 }
