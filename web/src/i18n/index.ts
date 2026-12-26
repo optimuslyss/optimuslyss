@@ -3,18 +3,20 @@ import type { Vendor } from "../api/bindings";
 import { usePrefs, type Lang } from "../lib/prefs";
 import { vendorName } from "../lib/vendor";
 import { en } from "./en";
+import { projectsEn } from "./projects.en";
+import { projectsPt, type ProjectsKey } from "./projects.pt-BR";
 import { ptBR, type MessageKey as BaseKey } from "./pt-BR";
 import type { StudioKey } from "./studio.pt-BR";
 
 /** Base keys ship with the landing screen; studio keys arrive with their route chunk (i18n/studio.ts). */
-export type MessageKey = BaseKey | StudioKey;
+export type MessageKey = BaseKey | ProjectsKey | StudioKey;
 export type Params = Record<string, string | number>;
 /** Plural keys are called by their base: `t("providers.add.success", { count })`. */
 type PluralBase<K> = K extends `${infer B}_other` ? B : never;
 export type Key = MessageKey | PluralBase<MessageKey>;
 export type T = (key: Key, params?: Params) => string;
 
-const dicts: Record<Lang, Record<string, string>> = { "pt-BR": { ...ptBR }, en: { ...en } };
+const dicts: Record<Lang, Record<string, string>> = { "pt-BR": { ...ptBR, ...projectsPt }, en: { ...en, ...projectsEn } };
 
 /** Adds the strings of a lazily loaded screen (studio chunk). */
 export function addStrings(pt: Record<string, string>, english: Record<string, string>) {

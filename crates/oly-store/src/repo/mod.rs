@@ -30,6 +30,7 @@ pub mod tasks;
 pub mod threads;
 pub mod usage;
 pub mod work_taint;
+pub mod workspaces;
 
 /// One page of a keyset-paginated list.
 #[derive(Debug, Clone, PartialEq)]

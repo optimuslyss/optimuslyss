@@ -212,7 +212,7 @@ Apagar a conversa e remover o worktree são escolhas separadas. O diálogo diz q
 ### 5.6 Finalizar: abre o Pull Request
 
 - Toda sessão em worktree tem o botão **Finalizar**. O diálogo mostra a base (o branch padrão do repositório, em geral `main`), os commits que vão, o título (o da sessão) e a descrição (a lista de commits), editáveis.
-- Confirmar envia o branch e abre o PR. A sessão passa a mostrar "PR #12" com o link e continua utilizável: finalizar de novo envia os commits novos para o mesmo PR.
+- Confirmar mostra, no diálogo do sistema, os commits que vão sair, e então envia o branch e abre o PR. Se a sessão estiver em outro branch, o app recusa: o que está na tela não seria o que sai. A sessão passa a mostrar "PR #12" com o link e continua utilizável: finalizar de novo envia os commits novos para o mesmo PR.
 - Com arquivos não commitados, o diálogo avisa que eles não vão e oferece voltar para pedir o commit ao agente. Sem nenhum commit, o botão explica por que não há o que enviar.
 - Só o dono publica: o agente não tem ferramenta para isso. O merge continua no GitHub.
 - Falta o `gh`, falta login ou o `origin` não é do GitHub: a tela diz qual dos três e o que fazer. O branch continua no projeto; nada se perde.
@@ -245,21 +245,37 @@ Pontos do código que hoje usam `agent.workdir` num turno: `oly-core/src/chat.rs
 
 - Usa o `git` instalado na máquina; não entra biblioteca nova. Sem git instalado, o projeto abre como pasta comum.
 - **Criar:** clone leve em `~/optimuslyss/worktrees/<projeto>/<nome>`, fora da pasta de dados do app, que é negada aos agentes. Os objetos são compartilhados com o projeto, só para leitura (no teste, 140 KB por sessão num repositório de 29 MB). O `origin` aponta para o endereço real, e os hooks do projeto são copiados. Uma referência em `refs/optimuslyss/` segura os commits da base, para o `git gc` do projeto não apagar o que a sessão usa.
-- **Commit do agente:** pelo `git` do terminal dele. Nome e e-mail vêm da configuração do dono, passados por variável de ambiente. Os hooks rodam dentro do isolamento da sessão. O commit sai sem assinatura GPG ou SSH, porque os agentes não alcançam as chaves.
-- **Levar ao projeto:** no fim de cada turno, o app traz o branch da sessão para o repositório do projeto. Só sobrescreve se o branch ainda estiver onde o app deixou (`published_sha`). Se alguém o moveu, ou se ele está aberto na pasta do projeto, o git recusa: nada se perde e o painel explica o que fazer.
-- **Finalizar:** o app envia o branch da sessão a partir do repositório do projeto e abre o PR pelo `gh` instalado, com o login do dono. Esses dois comandos são os únicos com rede e credenciais: rodam fora do alcance do agente, com os hooks do repositório desligados, só depois do clique, e ficam na auditoria. O envio nunca é forçado: se o branch remoto andou por fora, para e avisa. O número do PR fica em `workspaces.pr_number` e `pr_url`.
+- **Commit do agente:** pelo `git` do terminal dele. Nome e e-mail vêm da configuração do dono, passados por variável de ambiente. Os hooks do projeto rodam dentro do isolamento da sessão. O commit sai sem assinatura GPG ou SSH, porque os agentes não alcançam as chaves.
+- **Levar ao projeto:** no fim de cada turno, o app traz o branch da sessão para o repositório do projeto, em dois passos e por um arquivo: lê a sessão onde o projeto não pode ser gravado e grava o projeto sem ler a sessão. Sem commit novo, o projeto não ganha branch. Só sobrescreve se o branch ainda estiver onde o app deixou (`published_sha`). Se alguém o moveu, ou se ele está aberto na pasta do projeto, o git recusa: nada se perde e o painel explica o que fazer.
+- **Finalizar:** o app envia o branch da sessão a partir do repositório do projeto e abre o PR pelo `gh` instalado, com o login do dono. Esses dois comandos são os únicos com rede e credenciais. Rodam só depois do clique e ficam na auditoria. O envio parte de um repositório vazio do app, que só empresta os objetos do projeto, para o endereço `https://github.com/<dono>/<repositório>`, com o login do `gh`: nem a configuração da sessão nem a do projeto escolhem programa ou destino. O envio nunca é forçado: se o branch remoto andou por fora, para e avisa. O número do PR fica em `workspaces.pr_number` e `pr_url`.
 - **Pasta do projeto** (sessão sem worktree): o commit vai direto para o `.git` dela, como em qualquer pasta liberada do M2.
 - Os comandos do próprio app rodam no `oly-sandbox`, sem rede, com hooks, `fsmonitor`, diff externo e `textconv` desligados: a configuração de um repositório pode executar programas (A-06).
-- O nome do branch é validado pelo próprio git e nunca começa com `-`. A base é uma referência local. Arquivos do Git LFS vêm só como ponteiro e submódulos não são baixados.
+- O nome do branch é validado pelo próprio git e nunca começa com `-`. A base é uma referência local. Arquivos do Git LFS vêm só como ponteiro (na pasta do projeto, aparecem como alterados) e submódulos não são baixados.
 - Nomes de arquivo e conteúdo do diff são dados não confiáveis: texto puro na tela, com caracteres de controle e de direção visíveis.
-- A testar na construção: o mesmo roteiro sob o Landlock do app (o teste foi com `bwrap`), repositório `shallow` e Windows.
+- Testado sob o Landlock do app, com repositório `shallow` e com projeto dentro de um worktree do git. Falta testar no Windows.
+- Se a pasta do projeto já é um worktree do git, o agente não faz commit nela, porque o `.git` fica em outro repositório: use um worktree do app.
 
 ### 6.4 Segurança: o que muda
 
 - **Repositório é conteúdo de fora.** O M2 trata a pasta de trabalho do bot como limpa; numa sessão de projeto ela conta como não confiável. Efeito: depois de ler o repositório, todo comando pede confirmação, e "Sempre" não se aplica.
 - **"Confio neste projeto"**, desligado por padrão e com confirmação nativa, trata o conteúdo da pasta como limpo e devolve o "Sempre". Vale para modelos por API e locais. Nas sessões por CLI todo comando continua pedindo, porque o app não vê o que o CLI leu (`m3-plano` §6.1).
-- **Configuração do Claude dentro do repositório.** Hoje o turno usa `--setting-sources project,local` (Q8), e a pasta é do próprio bot. Num repositório, isso carregaria hooks e permissões escritos por terceiros: os hooks rodariam sem passar pelo cartão. A sessão de projeto precisa passar `disableAllHooks: true` em `--settings` e impedir que o `permissions.allow` do repositório libere ferramenta sem perguntar. Teste com um repositório armadilha. Codex, OpenCode e agy: mesma verificação na fatia de cada um.
-- **Commit sem cartão.** Num worktree, `git add` e `git commit` não pedem confirmação quando o isolamento é total. O commit fica na pasta da sessão, e um hook só alcança o que o agente já pode alterar, sem rede. Com isolamento parcial, ou na pasta do projeto, pede como qualquer comando. A regra vale também para o pedido que chega dos CLIs e precisa do aval da revisão de segurança.
+- **O repositório não configura nenhum CLI.** Testado em 2026-12-26 com um repositório armadilha (`scripts/cli-trap.py`, a rodar de novo a cada versão nova de um CLI). Sem proteção, abrir uma sessão já executa código do repositório, sem cartão:
+
+  | CLI | O que rodava | Como fica em projeto |
+  |---|---|---|
+  | Claude Code | hooks de `.claude/settings.json` | `--setting-sources` vazio e `disableAllHooks` |
+  | Codex | servidor MCP de `.codex/config.toml` | pasta marcada `untrusted` por `-c projects={…}` |
+  | OpenCode | plugins de `.opencode/` | `OPENCODE_DISABLE_PROJECT_CONFIG=1` |
+  | Antigravity | carrega `.agents/plugins`; não achamos como desligar | bloqueado em projeto (`cli_not_in_projects`) |
+
+  O modelo é instruído a ler `CLAUDE.md` e `AGENTS.md` por conta própria, como conteúdo de fora.
+- **Commit sem cartão.** Num worktree com isolamento total, `git add` e `git commit` não pedem confirmação se o projeto **não tem hooks**. Eles rodam presos ao repositório da sessão, com hooks e `fsmonitor` desligados, então nada que o agente tenha escrito é executado. Com hooks no projeto, o commit pede cartão, porque um hook pode chamar um script do repositório; aprovado, os hooks rodam. Só vale para os modelos por API e locais. O shell de um CLI tem rede e o login dele, então ali o commit pede cartão como qualquer comando.
+- **O primeiro comando já pede.** Num projeto não confiável, o turno começa como contaminado: até um `git status` pode executar o que o repositório manda.
+- **Projeto confiável não lava conteúdo de fora.** O que uma conversa contaminada grava na pasta fica marcado. Confiar de novo limpa a marca.
+- **`.git` como arquivo** só vale se o lugar que ele nomeia aponta de volta para a pasta. Sem isso, uma pasta baixada poderia abrir qualquer outra do computador.
+- **Hooks por referência.** A sessão usa os hooks do projeto no lugar deles, sem copiar.
+- **Endereço do `origin`** chega à sessão sem usuário nem token.
+- **Limite conhecido:** os objetos do git são compartilhados. Uma sessão não altera o trabalho de outra, mas consegue ler commits que já estão no projeto, inclusive os de outras sessões.
 - **O agente não faz push:** exige rede e as credenciais do dono, que são negadas aos agentes. Quem publica é o app, no Finalizar (§5.6).
 
 ### 6.5 Comandos
@@ -269,7 +285,7 @@ Pontos do código que hoje usam `agent.workdir` num turno: `oly-core/src/chat.rs
 ## 7. Entrega 4: grupos
 
 - "Grupo" na tela é a `team` do plano: um coordenador e de 1 a 8 membros. A conversa é com o coordenador; as tarefas dos membros aparecem dentro dela.
-- Num projeto, o grupo inteiro trabalha no worktree da sessão. Tarefas que alteram arquivos entram em **fila, uma por vez por pasta**; tarefas marcadas como só leitura rodam em paralelo, com a pasta aberta só para leitura.
+- Num projeto, o grupo inteiro trabalha no worktree da sessão, em **fila: um membro por vez na mesma pasta**. Tarefas só de leitura em paralelo ficam para depois.
 - Fora de projeto, cada membro usa a própria pasta, como no plano.
 
 ## 8. Perguntas em aberto
@@ -292,6 +308,6 @@ Nenhuma. O commit pelo agente foi decidido pelo Jean em 2026-12-26.
 - Dentro de um projeto, as outras pastas liberadas ao bot não valem.
 - Projeto começa como não confiável, então pede mais confirmações.
 - Worktree feito como clone leve, em `~/optimuslyss/worktrees`; o app nunca apaga branch do projeto.
-- `git add` e `git commit` sem cartão num worktree com isolamento total.
+- `git add` e `git commit` sem cartão num worktree com isolamento total e projeto sem hooks.
 - Diff em uma coluna, sem realce de sintaxe.
-- Membros de um grupo que escrevem entram em fila.
+- Membros de um grupo entram em fila na pasta que dividem.

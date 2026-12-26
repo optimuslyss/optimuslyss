@@ -27,6 +27,10 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
         include_str!("migrations/0004_m3.sql"),
         include_str!("migrations/0004_m3.down.sql"),
     ),
+    (
+        include_str!("migrations/0005_workspaces.sql"),
+        include_str!("migrations/0005_workspaces.down.sql"),
+    ),
 ];
 pub(crate) const LATEST: usize = MIGRATIONS.len();
 /// Backups kept in `<dir>/backups`.

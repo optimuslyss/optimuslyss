@@ -14,7 +14,9 @@ import type {
   Model,
   ModelList,
   ModelRef,
+  Project,
   Provider,
+  Team,
   ThreadSummary,
   VaultStatus,
 } from "../api/bindings";
@@ -81,6 +83,14 @@ export type Core = {
   slots: Partial<Record<Vendor, SlotUsage>>;
   /** Latest status of each task seen in this session (waiting states show while they last). */
   taskStatus: Record<string, TaskStatus>;
+  /** Projects, archived ones too, and the group of each that has one. */
+  projects?: Project[];
+  projectsError?: ApiError;
+  teams: Record<string, Team>;
+  /** Chats whose last turn ended while they were not open (this session only). */
+  unseen: Record<string, "done" | "failed">;
+  /** The chat on screen: its end is seen as it happens. */
+  setOpenThread: (id: string | undefined) => void;
   start: () => void;
   setVault: (v: VaultStatus) => void;
   reloadProviders: () => Promise<Provider[]>;
@@ -92,6 +102,7 @@ export type Core = {
   reloadThreads: () => Promise<void>;
   loadMoreThreads: () => Promise<void>;
   reloadAgents: () => Promise<Agent[]>;
+  reloadProjects: () => Promise<void>;
   reloadApprovals: () => Promise<void>;
   /** Keeps approvals fetched by a screen (a thread's history) and their latest state. */
   rememberApprovals: (list: Approval[]) => void;
@@ -213,6 +224,29 @@ export function CoreProvider({ api, children }: { api: Api; children: ReactNode 
     [api, loadModels, reloadProviders],
   );
 
+  const [projects, setProjects] = useState<Project[]>();
+  const [projectsError, setProjectsError] = useState<ApiError>();
+  const [teams, setTeams] = useState<Record<string, Team>>({});
+  const [unseen, setUnseen] = useState<Record<string, "done" | "failed">>({});
+  const openThread = useRef<string | undefined>(undefined);
+
+  const reloadProjects = useCallback(async () => {
+    try {
+      const list = (await api.projectList({})).projects;
+      const found = await Promise.all(list.map((p) => api.teamGet({ project_id: p.id }).then((r) => [p.id, r.team] as const, () => [p.id, null] as const)));
+      setProjects(list);
+      setTeams(Object.fromEntries(found.flatMap(([id, team]) => (team ? [[id, team]] : []))));
+      setProjectsError(undefined);
+    } catch (e) {
+      setProjectsError(asApiError(e));
+    }
+  }, [api]);
+
+  const setOpenThread = useCallback((id: string | undefined) => {
+    openThread.current = id;
+    if (id) setUnseen((m) => (id in m ? Object.fromEntries(Object.entries(m).filter(([k]) => k !== id)) : m));
+  }, []);
+
   const reloadThreads = useCallback(async () => {
     try {
       const page = await api.threadList({ cursor: null, limit: 50 });
@@ -268,8 +302,8 @@ export function CoreProvider({ api, children }: { api: Api; children: ReactNode 
 
   const loadData = useCallback(async () => {
     api.catalogStatus({}).then(setCatalog, () => {});
-    await Promise.all([reloadProviders().then(() => scanLocal().catch(() => [])), reloadThreads(), reloadAgents(), reloadApprovals()]);
-  }, [api, reloadProviders, scanLocal, reloadThreads, reloadAgents, reloadApprovals]);
+    await Promise.all([reloadProviders().then(() => scanLocal().catch(() => [])), reloadThreads(), reloadAgents(), reloadApprovals(), reloadProjects()]);
+  }, [api, reloadProviders, scanLocal, reloadThreads, reloadAgents, reloadApprovals, reloadProjects]);
 
   const vaultOpen = useRef(false);
   const setVault = useCallback(
@@ -361,6 +395,8 @@ export function CoreProvider({ api, children }: { api: Api; children: ReactNode 
           setTaskStatus((m) => ({ ...m, [d.task_id]: d.status }));
         } else if (d.kind === "task_updated") {
           setTaskStatus((m) => ({ ...m, [d.task_id]: d.status }));
+          const end = d.status === "done" || d.status === "failed" ? d.status : undefined;
+          if (end && openThread.current !== d.thread_id) setUnseen((m) => ({ ...m, [d.thread_id]: end }));
           void reloadThreads();
           bus.forget(`task.stream:${d.task_id}`);
           // A reply on screen cleans up after reloading its history; nobody else will.
@@ -412,6 +448,12 @@ export function CoreProvider({ api, children }: { api: Api; children: ReactNode 
     approvals,
     slots,
     taskStatus,
+    projects,
+    projectsError,
+    teams,
+    unseen,
+    setOpenThread,
+    reloadProjects,
     start: () => void start(),
     setVault,
     reloadProviders,

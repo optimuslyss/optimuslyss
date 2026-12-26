@@ -23,6 +23,7 @@ mod project;
 mod provider;
 mod usage;
 mod vault;
+mod workspace;
 
 // The core owns these types (dependency rule, SRS §4); the API only re-exports them.
 pub use agent::*;
@@ -40,6 +41,7 @@ pub use project::*;
 pub use provider::*;
 pub use usage::*;
 pub use vault::*;
+pub use workspace::*;
 
 /// Per-call context the host builds and passes to every command, never the UI
 /// (SRS §7.1). The principal joins it with sessions (M7).
@@ -281,6 +283,14 @@ catalog! {
         "team.get" => team_get(ProjectRef) -> TeamView;
         "team.set" => team_set(TeamSetParams) -> TeamView;
         "task.list" => task_list(TaskListParams) -> TaskList;
+        "session.create" => session_create(SessionCreateParams) -> SessionCreated;
+        "workspace.list" => workspace_list(ProjectRef) -> WorkspaceList;
+        "workspace.changes" => workspace_changes(WorkspaceRef) -> WorkspaceChanges;
+        "workspace.diff" => workspace_diff(WorkspaceDiffParams) -> WorkspaceDiff;
+        "workspace.finish" => workspace_finish(WorkspaceFinishParams) -> Workspace;
+        "workspace.remove" => workspace_remove(WorkspaceRemoveParams) -> Empty;
+        "project.access_get" => project_access_get(ProjectRef) -> ProjectAccess;
+        "project.access_set" => project_access_set(ProjectAccessSetParams) -> ProjectAccess;
     }
     streams {
         "app.subscribe" => app_subscribe(SubscribeParams) -> Subscription;

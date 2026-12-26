@@ -1502,6 +1502,8 @@ mod tests {
             task_id: "tsk_x".into(),
             thread_id: "thr_x".into(),
             work_dir: PathBuf::from(&a.workdir),
+            session: None,
+            direct: false,
             exec: false,
             budget: Default::default(),
             denials: Default::default(),

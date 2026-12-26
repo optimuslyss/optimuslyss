@@ -16,6 +16,16 @@ pub struct ThreadRow {
     pub last_model: Option<ModelRef>,
     /// A task of this thread is queued or running.
     pub busy: bool,
+    /// `None` on a thread of M1: the default agent's.
+    pub agent_id: Option<String>,
+    pub pending_approvals: u32,
+    pub project_id: Option<String>,
+    /// The folder of a project session; `None` outside a project.
+    pub workspace_id: Option<String>,
+    /// `None` in the project's own folder.
+    pub branch: Option<String>,
+    /// The session uses a model with no bot.
+    pub direct: bool,
 }
 
 /// New `app` thread with no title.
@@ -74,9 +84,16 @@ pub fn list_page(
                 (SELECT json_extract(m.body, '$.turn.model') FROM messages m
                  WHERE m.thread_id = t.id AND json_extract(m.body, '$.turn.model') IS NOT NULL
                  ORDER BY m.rowid DESC LIMIT 1),
-                EXISTS (SELECT 1 FROM tasks k WHERE k.thread_id = t.id AND k.status IN ('queued', 'running', 'waiting_slot', 'waiting_quota'))
+                EXISTS (SELECT 1 FROM tasks k WHERE k.thread_id = t.id AND k.status IN ('queued', 'running', 'waiting_slot', 'waiting_quota')),
+                t.project_id, t.workspace_id,
+                (SELECT w.branch FROM workspaces w WHERE w.id = t.workspace_id),
+                EXISTS (SELECT 1 FROM agents a WHERE a.id = t.agent_id AND a.kind = 'direct'),
+                t.agent_id,
+                (SELECT count(*) FROM approvals p JOIN tasks k ON k.id = p.task_id
+                 WHERE k.thread_id = t.id AND p.status = 'pending')
          FROM threads t
-         WHERE (t.updated_at, t.id) < (?1, ?2)
+         -- Delegated tasks have their own threads; the project's task list shows them.
+         WHERE t.channel <> 'team' AND (t.updated_at, t.id) < (?1, ?2)
          ORDER BY t.updated_at DESC, t.id DESC
          LIMIT ?3",
     )?;
@@ -89,6 +106,12 @@ pub fn list_page(
                 updated_at: r.get(2)?,
                 last_model: model.map(|m| from_json(3, &m)).transpose()?,
                 busy: r.get(4)?,
+                project_id: r.get(5)?,
+                workspace_id: r.get(6)?,
+                branch: r.get(7)?,
+                direct: r.get(8)?,
+                agent_id: r.get(9)?,
+                pending_approvals: r.get(10)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;

@@ -13,6 +13,9 @@ let lastAgent: string | undefined;
 /** One-shot asks to the next conversation view: open the agent picker (Ctrl+Shift+N), focus an approval (Ctrl+Shift+A). */
 export const nextView: { pickAgent?: boolean; approvalId?: string } = {};
 
+/** The model chosen for a project session that has no message yet. */
+export const sessionModels = new Map<string, ModelRef>();
+
 export function getLastAgent() {
   return lastAgent;
 }
@@ -44,6 +47,7 @@ export function startChatWith(ref: ModelRef) {
 /** Tests start from a clean session. */
 export function resetSession() {
   drafts.clear();
+  sessionModels.clear();
   pendingTurns.clear();
   lastModel = undefined;
   lastAgent = undefined;

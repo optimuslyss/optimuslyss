@@ -42,6 +42,7 @@ import type {
   VaultStatus,
 } from "./bindings";
 import { ISOLATION, Studio, type StudioOptions } from "./mock-studio";
+import { Projects } from "./mock-projects";
 
 /**
  * Simulated core (plan §1 c): answers every catalog command and emits `CoreEvent`s in the
@@ -96,6 +97,8 @@ export type MockOptions = {
   /** M2 data: isolation level, seeds, migration failure. */
   studio?: StudioOptions;
   isolation?: keyof typeof ISOLATION;
+  /** Seed projects with sessions, worktrees and changes. */
+  projects?: boolean;
 };
 
 export const MOCK_PASSWORD = "correct horse battery";
@@ -273,6 +276,8 @@ export class MockTransport implements Transport {
   #locals: LocalServer[] = [];
   #threads = new Map<string, Thread>();
   #turns = new Map<string, RunningTurn>();
+  /** The agents of project sessions with no bot, in no list, and their last model. */
+  #direct = new Map<string, ModelRef | null>();
   #usage: UsageRecord[] = [];
   #n = 100;
   #waitUntil = 0;
@@ -283,6 +288,7 @@ export class MockTransport implements Transport {
   /** The native confirmation of ★ commands: false = the owner pressed Cancel. */
   answerConfirm = true;
   readonly studio: Studio;
+  readonly projects: Projects;
   /** Turns waiting for an approval: approval id -> resume. */
   #waiting = new Map<string, (a: Approval) => void>();
 
@@ -300,6 +306,7 @@ export class MockTransport implements Transport {
       nativeMs: 0,
       native: true,
       studio: {},
+      projects: false,
       isolation: "partial",
       ...options,
     };
@@ -317,6 +324,18 @@ export class MockTransport implements Transport {
       { seed: seeded, isolation: ISOLATION[this.#o.isolation], ...this.#o.studio },
     );
     this.studio.onDecided = (a) => this.#waiting.get(a.id)?.(a);
+    this.projects = new Projects({
+      confirm: () => this.answerConfirm,
+      native: () => this.#o.native,
+      id: (prefix) => this.#id(prefix),
+      delay: (ms) => new Promise((r) => setTimeout(r, ms === 1 ? this.#o.nativeMs : ms * (this.#o.callMs ? 100 : 0))),
+      agents: () => this.studio.agents,
+      open: ({ id, model, direct, ...t }) => {
+        this.#threads.set(id, { summary: { id, title: "", updated_at: new Date().toISOString(), last_model: null, busy: false, pending_approvals: 0, direct, ...t }, messages: [] });
+        if (direct) this.#direct.set(t.agent_id, model);
+      },
+      busy: (workspace) => [...this.#threads.values()].some((t) => t.summary.workspace_id === workspace && t.summary.busy),
+    });
     this.#helloFails = s === "boot_fail" ? 1 : 0;
     const vaultState: VaultState =
       s === "needs_password" ? "needs_password" : s === "locked" ? "locked" : s === "keyring_unavailable" ? "keyring_unavailable" : s === "key_lost" ? "key_lost" : "unlocked";
@@ -333,6 +352,42 @@ export class MockTransport implements Transport {
       { vendor: "lmstudio", host: "127.0.0.1", port: 1234, running: s === "local_no_models", models: [], otherUser: false },
     ];
     if (s === "configured" || s === "key_lost" || s === "locked" || s === "boot_fail") this.#seed(s === "key_lost");
+  }
+
+  /** A repository with two worktrees at work and a folder without git. */
+  #seedProjects(sonnet: ModelRef, haiku: ModelRef) {
+    const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+    const site = this.projects.add("prj_site", "loja-web", "~/projetos/loja-web", ["agt_default", "agt_revisora"]);
+    const notes = this.projects.add("prj_notas", "Anotações", "~/Documentos/anotacoes");
+    this.projects.plain.add(notes.id);
+    this.projects.access.set(site.id, { trusted: false, direct_ready: true, direct_exec: true });
+    this.projects.teams.set(site.id, { id: "tem_1", project_id: site.id, name: "Revisão", coordinator_id: "agt_default", members: [{ agent_id: "agt_revisora", role: "revisora" }] });
+    const session = (id: string, title: string, minutes: number, folder: string, who: { agent: string; model: ModelRef; direct?: boolean }, q: string, a: string) => {
+      const w = this.projects.folders.get(folder)?.row;
+      if (!w) return;
+      if (who.direct) this.#direct.set(who.agent, who.model);
+      const at = ago(minutes);
+      this.#threads.set(id, {
+        summary: { id, title, updated_at: at, last_model: who.model, busy: false, agent_id: who.agent, pending_approvals: 0, project_id: site.id, workspace_id: w.id, branch: w.branch ?? undefined, direct: !!who.direct },
+        messages: [
+          { id: this.#id("msg"), role: "user", text: q, reasoning_text: null, turn: null, created_at: at },
+          {
+            id: this.#id("msg"),
+            role: "agent",
+            text: a,
+            reasoning_text: null,
+            created_at: at,
+            turn: { task_id: this.#id("tsk"), model: who.model, reasoning: null, status: "done", error: null, usage: { input: 5200, output: 640, cache_read: 0, cache_write: 0, reasoning: 0 }, billing: "metered", est_cost_musd: 25_200, price_version: PRICE_VERSION, duration_ms: 8200 },
+          },
+        ],
+      });
+    };
+    const fix = this.projects.folder(site.id, "corrigir-imposto").row.id;
+    const vault = this.projects.folder(site.id, "revisar-cofre").row.id;
+    this.projects.work(fix);
+    const direct = { agent: `agt_direct_${site.id}`, model: sonnet, direct: true };
+    session("thr_imposto", "Corrigir imposto no desconto", 4, fix, direct, "O cupom EU10 pula o imposto para clientes da Alemanha. Corrija.", "Achei: `total` saía antes de somar o imposto quando havia cupom.\n\nAgora o imposto entra primeiro e o desconto depois. Fiz o commit no branch `corrigir-imposto`, com 4 testes novos.");
+    session("thr_cofre", "Rever o cofre de chaves", 35, vault, { agent: "agt_revisora", model: haiku }, "Revise a troca de chave do cofre.", "Sem problema grave. Deixei duas sugestões no arquivo.");
   }
 
   /** Test and dev hook: start or stop a local server. */
@@ -439,6 +494,7 @@ export class MockTransport implements Transport {
     ]);
 
     this.#seedStudioThread(sonnet);
+    if (this.#o.projects) this.#seedProjects(sonnet, haiku);
 
     const rec = (day: number, model: ModelRef, input: number, output: number, cache = 0, reasoning = 0, version = PRICE_VERSION) => {
       const usage = { input, output, cache_read: cache, cache_write: Math.floor(cache / 20), reasoning };
@@ -743,6 +799,7 @@ export class MockTransport implements Transport {
       case "usage.summary":
         return this.#summary(params as UsageSummaryParams);
       default:
+        if (/^(project|team|session|workspace)\./.test(method)) return this.projects.handle(method, params);
         return this.studio.handle(method, params);
     }
   }
@@ -752,7 +809,7 @@ export class MockTransport implements Transport {
     const thread = a.thread_id ? this.#thread(a.thread_id) : undefined;
     const agentId = thread?.summary.agent_id ?? a.agent_id ?? "agt_default";
     if (thread && a.agent_id && a.agent_id !== thread.summary.agent_id) throw err("agent_mismatch", {}, false);
-    const agent = this.studio.agent(agentId);
+    const agent = this.#direct.has(agentId) ? { ...this.studio.agent("agt_default"), id: agentId, name: "Optimuslyss", model: this.#direct.get(agentId) ?? null } : this.studio.agent(agentId);
     if (agent.archived_at) throw err("agent_archived", { agent: agent.name }, false);
     const model = a.model ?? agent.model;
     if (!model) throw err("agent_no_model", { agent: agent.name }, false);
@@ -1115,7 +1172,7 @@ export class MockTransport implements Transport {
 /** Dev scenario from `?mock=<scenario>`; slower calls so loading states are visible. */
 export function devMock() {
   const scenario = (new URLSearchParams(location.search).get("mock") ?? "configured") as MockScenario;
-  const mock = new MockTransport({ scenario, callMs: 120, testMs: 900, firstDeltaMs: 600 });
+  const mock = new MockTransport({ scenario, callMs: 120, testMs: 900, firstDeltaMs: 600, projects: true });
   (globalThis as { __olyMock?: MockTransport }).__olyMock = mock;
   return mock;
 }

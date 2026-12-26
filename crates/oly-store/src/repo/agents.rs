@@ -33,6 +33,8 @@ pub struct AgentRow {
     pub pending_approvals: u32,
     pub created_at: String,
     pub updated_at: String,
+    /// Answers for a project's sessions with no bot; never listed.
+    pub direct: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -82,7 +84,7 @@ const COLUMNS: &str =
         a.reasoning, a.memory_budget_tokens, a.exec_enabled, a.approval_policy, a.archived_at,
         a.instructions_sha256,
         (SELECT count(*) FROM approvals p WHERE p.status = 'pending' AND p.agent_id = a.id),
-        a.created_at, a.updated_at
+        a.created_at, a.updated_at, a.kind = 'direct'
  FROM agents a";
 
 fn row(r: &Row) -> rusqlite::Result<AgentRow> {
@@ -111,6 +113,7 @@ fn row(r: &Row) -> rusqlite::Result<AgentRow> {
         pending_approvals: r.get(14)?,
         created_at: r.get(15)?,
         updated_at: r.get(16)?,
+        direct: r.get(17)?,
     })
 }
 
@@ -135,7 +138,7 @@ pub fn list(conn: &Connection, include_archived: bool) -> rusqlite::Result<Vec<A
     conn.prepare_cached(
         &[
             COLUMNS,
-            " WHERE ?1 OR a.archived_at IS NULL ORDER BY a.created_at, a.id",
+            " WHERE a.kind = 'bot' AND (?1 OR a.archived_at IS NULL) ORDER BY a.created_at, a.id",
         ]
         .concat(),
     )?
@@ -209,6 +212,15 @@ pub fn update(conn: &Connection, id: &str, p: &AgentProfile) -> rusqlite::Result
     get(conn, id)
 }
 
+/// The default model alone.
+pub fn set_model(conn: &Connection, id: &str, m: &ModelRef) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE agents SET provider_id = ?2, model_id = ?3 WHERE id = ?1",
+        [id, &m.provider_id, &m.model_id],
+    )
+    .map(|_| ())
+}
+
 /// Archives or unarchives; archiving the last active agent is refused.
 pub fn set_archived(
     conn: &Connection,
@@ -220,7 +232,7 @@ pub fn set_archived(
     };
     if archived && a.archived_at.is_none() {
         let others: bool = conn.query_row(
-            "SELECT EXISTS (SELECT 1 FROM agents WHERE archived_at IS NULL AND id <> ?1)",
+            "SELECT EXISTS (SELECT 1 FROM agents WHERE archived_at IS NULL AND id <> ?1 AND kind = 'bot')",
             [id],
             |r| r.get(0),
         )?;

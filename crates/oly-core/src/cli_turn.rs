@@ -315,6 +315,8 @@ struct CliTurn {
     model: Option<String>,
     bridge_url: String,
     exec: bool,
+    /// The folder is a project's, not the agent's own.
+    project: bool,
     env_zero: Vec<String>,
 }
 
@@ -387,13 +389,23 @@ impl Core {
         let inputs = self
             .prompt_inputs(&agent, &sent.thread_id, &thread, &sent.text)
             .await?;
-        let built = oly_agents::context::build(&inputs);
+        let mut built = oly_agents::context::build(&inputs);
+        let (work, session_folder) = self.turn_folder(&sent.thread_id, &agent).await?;
+        // It loads plugins from the repository, and no way to stop it was verified.
+        if session_folder.is_some() && p.vendor == Vendor::Antigravity {
+            return Err(ApiError::new("cli_not_in_projects"));
+        }
+        if let Some(s) = &session_folder {
+            built.system.push_str(&s.note);
+        }
         let host = Arc::new(CoreToolHost {
             core: self.clone(),
             agent_id: agent.id.clone(),
             task_id: sent.task_id.clone(),
             thread_id: sent.thread_id.clone(),
-            work_dir: PathBuf::from(&agent.workdir),
+            work_dir: work.clone(),
+            session: session_folder.clone(),
+            direct: agent.direct,
             exec: agent.exec_enabled,
             budget: std::sync::Mutex::default(),
             denials: std::sync::atomic::AtomicU32::new(0),
@@ -413,9 +425,11 @@ impl Core {
         let home = crate::clis::home().ok_or_else(|| ApiError::new("internal"))?;
         let path = std::env::var_os("PATH");
         let mut policy = detect::probe_policy(&exe, path.as_deref(), &home, &profile, true);
-        let work = PathBuf::from(&agent.workdir);
-        // The process starts in it: it must exist (an agent may never have used it).
-        crate::agents::private_dir(&work).map_err(|_| ApiError::new("internal"))?;
+        // The process starts in it: it must exist (an agent may never have used its
+        // own; a session's was checked and is never made here).
+        if session_folder.is_none() {
+            crate::agents::private_dir(&work).map_err(|_| ApiError::new("internal"))?;
+        }
         policy.read_write.push(work.clone());
         for f in &rules.folders {
             if f.write {
@@ -436,15 +450,23 @@ impl Core {
             policy.tcp = oly_sandbox::ExtraTcp::Ports(vec![bridge.port()]);
         }
         let tmp_s = tmp.to_string_lossy().into_owned();
-        let mut envs = vec![
+        let mut envs = session_folder.as_ref().map_or(vec![], |s| s.envs.clone());
+        policy
+            .read_only
+            .extend(session_folder.iter().flat_map(|s| s.read.clone()));
+        envs.extend([
             (
                 claude::BRIDGE_TOKEN_ENV.to_owned(),
                 session.token().to_owned(),
             ),
             ("TMPDIR".to_owned(), tmp_s.clone()),
-        ];
+        ]);
         match p.vendor {
             Vendor::ClaudeCode => envs.push(("CLAUDE_CODE_TMPDIR".to_owned(), tmp_s)),
+            // Its `opencode.json` and `.opencode/` plugins run with no card.
+            Vendor::Opencode if session_folder.is_some() => {
+                envs.push(("OPENCODE_DISABLE_PROJECT_CONFIG".into(), "1".into()));
+            }
             Vendor::Opencode | Vendor::Antigravity => {}
             _ => {
                 // The app's own CODEX_HOME (Q10): the owner's ~/.codex stays out.
@@ -476,6 +498,7 @@ impl Core {
             model: model_arg.map(str::to_owned),
             bridge_url: bridge.url(),
             exec: agent.exec_enabled,
+            project: session_folder.is_some(),
             env_zero: meta.env_denylist.clone(),
         };
         let (c, end) = match p.vendor {
@@ -564,6 +587,7 @@ impl Core {
                 bridge_url: Some(&t.bridge_url),
                 env_zero: &t.env_zero,
                 no_shell: !t.exec,
+                foreign_folder: t.project,
             });
             let proc = CliProcess {
                 exe: t.exe.clone(),
@@ -608,7 +632,7 @@ impl Core {
     ) -> Result<(Collect, RunEnd), ApiError> {
         let proc = CliProcess {
             exe: t.exe.clone(),
-            args: vec!["app-server".into()],
+            args: codex::server_args(t.project.then_some(t.work.as_path())),
             cwd: t.work.clone(),
             policy: t.policy.clone(),
             stdin_lines: vec![],

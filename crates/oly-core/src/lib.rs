@@ -26,10 +26,12 @@ mod cli_turn;
 pub mod clis;
 pub mod connector;
 mod gate;
+pub mod git;
 pub mod grants;
 pub mod mcp;
 pub mod memory;
 pub mod projects;
+mod pull_request;
 pub mod teams;
 // Never in a release build: tests (`test-util`) and the dev demo only.
 #[cfg(any(debug_assertions, test, feature = "test-util"))]
@@ -39,6 +41,7 @@ mod providers;
 pub(crate) mod tool_host;
 mod util;
 mod vault;
+pub mod workspaces;
 
 #[cfg(test)]
 mod tests;
@@ -146,6 +149,14 @@ pub struct Core {
     slots: gate::Slots,
     /// Codex device-code logins waiting for the owner, by provider (M3).
     logins: Mutex<HashMap<String, tokio::task::JoinHandle<()>>>,
+    /// Where sessions get their worktrees; `~/optimuslyss/worktrees` unless a test says so.
+    pub(crate) worktrees: std::sync::OnceLock<PathBuf>,
+    /// `gh`, looked up in the `PATH` unless a test says otherwise.
+    pub(crate) gh: std::sync::OnceLock<PathBuf>,
+    /// Where pushes go in tests, instead of `https://github.com/`.
+    pub(crate) github: std::sync::OnceLock<String>,
+    /// One delegated task at a time per shared folder, by workspace.
+    pub(crate) folder_turns: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 impl Core {
@@ -209,6 +220,10 @@ impl Core {
             bridge: tokio::sync::OnceCell::new(),
             slots: Default::default(),
             logins: Mutex::default(),
+            worktrees: std::sync::OnceLock::new(),
+            gh: std::sync::OnceLock::new(),
+            github: std::sync::OnceLock::new(),
+            folder_turns: Mutex::default(),
         });
         let _ = core.mcp.set(mcp::manager(Arc::downgrade(&core)));
         // Servers started "always" come up once the vault opens (here or on unlock).

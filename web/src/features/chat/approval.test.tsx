@@ -176,13 +176,15 @@ describe("conversation with agents (design 5.10.1, 5.6.1, 5.0)", () => {
     expect(await screen.findByRole("link", { name: "Abrir Revisora" })).toBeTruthy();
   });
 
-  it("the chat list shows each chat's avatar and filters by agent (with 2+ active agents)", async () => {
+  it("the chat list keeps each chat under its bot, with a shortcut to a new one", async () => {
     const { user } = renderApp();
     await ready();
-    const filter = await screen.findByRole("combobox", { name: "Agente das conversas" });
-    await user.selectOptions(filter, "agt_revisora");
-    const nav = screen.getByRole("navigation", { name: "Conversas" });
-    await waitFor(() => expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual([expect.stringContaining("Limpar temporários do site")]));
+    const nav = await screen.findByRole("navigation", { name: "Conversas" });
+    const group = (await within(nav).findByRole("button", { name: "Revisora" })).closest("section");
+    if (!group) throw new Error("no group");
+    expect(within(group).getAllByRole("link").map((a) => a.textContent)).toEqual([expect.stringContaining("Limpar temporários do site")]);
+    await user.click(within(group).getByRole("button", { name: "Nova conversa com Revisora" }));
+    expect(await screen.findByText("Comece uma conversa com Revisora.")).toBeTruthy();
   });
 
   it("a chat of an archived agent is read-only with Desarquivar", async () => {

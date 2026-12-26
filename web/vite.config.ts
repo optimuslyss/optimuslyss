@@ -14,6 +14,8 @@ export default defineConfig({
   },
   test: {
     environment: "jsdom",
+    // Some tests wait for several replies of up to 4 s each; a slow CI runner needs the room.
+    testTimeout: 15_000,
     setupFiles: ["src/test/setup.ts"],
     // e2e/ runs under Playwright (`pnpm e2e`), not Vitest.
     include: ["src/**/*.test.{ts,tsx}", "scripts/**/*.test.mjs"],

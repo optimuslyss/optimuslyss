@@ -95,6 +95,14 @@ fn rule(r: &Row) -> rusqlite::Result<RuleRow> {
     })
 }
 
+/// "Pode rodar comandos" alone. `false` if the agent does not exist.
+pub fn set_exec(conn: &Connection, agent_id: &str, on: bool) -> rusqlite::Result<bool> {
+    Ok(conn.execute(
+        "UPDATE agents SET exec_enabled = ?2 WHERE id = ?1",
+        params![agent_id, on],
+    )? == 1)
+}
+
 /// Replaces the tab: every folder and command grant except the default one,
 /// `exec_enabled`, `confirm`, and keeps only the rules listed in `g.rules`
 /// (by id). Folders with origin `default`, or on the default folder, are

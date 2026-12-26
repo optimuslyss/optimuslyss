@@ -1,15 +1,17 @@
-import { useCallback, useEffect, useReducer, useRef, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, FoldVertical } from "lucide-react";
-import type { ApiError, Message, ModelRef, ReasoningEffort, ThreadContext } from "../../api/bindings";
+import { lazy, Suspense, useCallback, useEffect, useReducer, useRef, useState, type ReactNode } from "react";
+import { ArrowDown, ArrowUp, FileDiff, FoldVertical, GitBranch, GitPullRequest } from "lucide-react";
+import type { ApiError, Message, ModelRef, ReasoningEffort, ThreadContext, Workspace } from "../../api/bindings";
 import { asApiError, findModel, isActive, isUsable, useCore, useCoreEvent, usableModels } from "../../core/core";
 import { errorText, useT } from "../../i18n";
 import { setPrefs, usePrefs } from "../../lib/prefs";
 import { navigate } from "../../lib/router";
 import { hasNoModels, vendorName } from "../../lib/vendor";
-import { ContentHeader, ListLayout, ListToggle } from "../../app/layout";
+import { cn } from "../../lib/utils";
+import { ContentHeader, ListLayout, ListToggle, useMedia } from "../../app/layout";
 import { useShell, useTitle } from "../../app/shell-context";
 import { Button } from "../../components/ui/button";
-import { Banner, Hint, Skeleton, useAnnouncer } from "../../components/ui/misc";
+import { Banner, Hint, IconButton, Skeleton, useAnnouncer } from "../../components/ui/misc";
+import { ExternalLink } from "../../components/external-link";
 import { AgentAvatar } from "../../components/agent-avatar";
 import { AgentChip } from "./AgentPicker";
 import { agentOf, defaultAgent, focusApproval } from "./ApprovalCard";
@@ -18,8 +20,12 @@ import { AgentMessage, levelText, useModelName, UserMessage, type ErrorAction } 
 import { ModelPicker, ReasoningPicker } from "./ModelPicker";
 import { Onboarding } from "./Onboarding";
 import { pendingTurns, withPending } from "../../core/pending";
-import { getLastAgent, getLastModel, nextView, setLastAgent, setLastModel } from "./session";
+import { getLastAgent, getLastModel, nextView, sessionModels, setLastAgent, setLastModel } from "./session";
 import { ThreadList } from "./ThreadList";
+
+// Only project sessions need them.
+const ChangesPanel = lazy(() => import("../projects/ChangesPanel").then((m) => ({ default: m.ChangesPanel })));
+const FinishDialog = lazy(() => import("../projects/FinishDialog").then((m) => ({ default: m.FinishDialog })));
 
 const same = (a?: ModelRef | null, b?: ModelRef | null) => !!a && !!b && a.provider_id === b.provider_id && a.model_id === b.model_id;
 const running = (m: Message) => isActive(m.turn?.status);
@@ -34,15 +40,70 @@ function layerOpen() {
 export function ChatPage({ id }: { id?: string }) {
   const t = useT();
   const core = useCore();
-  if (!id && usableModels(core).length === 0 && !core.threads?.length) return <Onboarding />;
+  const { listMode, showChanges } = usePrefs();
+  const wide = useMedia("(min-width: 1400px)");
+  const { api, setOpenThread } = core;
+  const thread = core.threads?.find((x) => x.id === id);
+  const [found, setFound] = useState<Workspace>();
+  const [finishing, setFinishing] = useState(false);
+  const [sent, setSent] = useState<{ thread: string; text: string }>();
+  const workspace = found && found.id === thread?.workspace_id ? found : undefined;
+
+  useEffect(() => {
+    setOpenThread(id);
+    return () => setOpenThread(undefined);
+  }, [id, setOpenThread]);
+
+  const projectId = thread?.project_id;
+  const workspaceId = thread?.workspace_id;
+  const loadWorkspace = useCallback(() => {
+    if (!projectId || !workspaceId) return;
+    api.workspaceList({ project_id: projectId }).then((r) => setFound(r.workspaces.find((w) => w.id === workspaceId)), () => {});
+  }, [api, projectId, workspaceId]);
+  useEffect(loadWorkspace, [loadWorkspace]);
+
+  if (!id && listMode === "bots" && usableModels(core).length === 0 && !core.threads?.length) return <Onboarding />;
+  const panel = showChanges && workspace;
   return (
     <ListLayout list={<ThreadList active={id} />} listTitle={t("chat.list.title")}>
-      <Conversation key={id ?? "new"} id={id} />
+      <div className="flex min-h-0 flex-1">
+        <div className={cn("flex min-w-0 flex-1 flex-col", panel && !wide && "hidden")}>
+          <Conversation key={id ?? "new"} id={id} workspace={workspace} onFinish={() => setFinishing(true)} notice={sent && sent.thread === id ? sent.text : undefined} onNotice={() => setSent(undefined)} />
+        </div>
+        <Suspense>
+          {panel && <ChangesPanel key={workspace.id} workspace={workspace} wide={wide} onClose={() => setPrefs({ showChanges: false })} />}
+          {finishing && workspace && (
+            <FinishDialog
+              workspace={workspace}
+              title={thread?.title || workspace.branch || ""}
+              onClose={() => setFinishing(false)}
+              onDone={(w) => {
+                setFinishing(false);
+                setFound(w);
+                if (id) setSent({ thread: id, text: t(workspace.pr_number === w.pr_number ? "finish.sent" : "finish.done", { number: w.pr_number ?? "" }) });
+              }}
+            />
+          )}
+        </Suspense>
+      </div>
     </ListLayout>
   );
 }
 
-function Conversation({ id }: { id?: string }) {
+function Conversation({
+  id,
+  workspace,
+  onFinish,
+  notice,
+  onNotice,
+}: {
+  id?: string;
+  /** The folder of a project session (design M3 5.4). */
+  workspace?: Workspace;
+  onFinish: () => void;
+  notice?: string;
+  onNotice: () => void;
+}) {
   const t = useT();
   const prefs = usePrefs();
   const core = useCore();
@@ -72,20 +133,22 @@ function Conversation({ id }: { id?: string }) {
   const thread = core.threads?.find((x) => x.id === id);
   const agents = core.agents;
   const recentAgent = agents?.find((a) => a.id === (chosenAgent ?? getLastAgent()) && !a.archived_at);
-  const agent = id ? agentOf(agents, thread?.agent_id) : (recentAgent ?? defaultAgent(agents));
+  const agent = id ? (thread?.direct ? undefined : agentOf(agents, thread?.agent_id)) : (recentAgent ?? defaultAgent(agents));
+  const project = core.projects?.find((p) => p.id === thread?.project_id);
   const pendingHere = core.pending.filter((a) => a.thread_id === id);
   void tick; // re-render when a pending turn is added
   const view = history ? withPending(history, id) : undefined;
   const lastTurn = [...(view ?? [])].reverse().find((m) => m.turn)?.turn;
 
-  const derived: ModelRef | null = id
-    ? (lastTurn?.model ?? thread?.last_model ?? null)
+  const past = id ? (lastTurn?.model ?? thread?.last_model) : undefined;
+  const derived: ModelRef | null = past
+    ? past
     : (() => {
         // A new chat starts with the agent's default model (design 5.10.1), then the last one used.
-        const candidates = [agent?.model, getLastModel(), core.threads?.[0]?.last_model];
-        const ok = candidates.find((c) => usable.some((u) => same({ provider_id: u.provider.id, model_id: u.model.id }, c)));
+        const candidates = [id && sessionModels.get(id), agent?.model, getLastModel(), core.threads?.[0]?.last_model];
+        const ok = candidates.find((c) => usable.some((u) => !!c && same({ provider_id: u.provider.id, model_id: u.model.id }, c)));
         const first = usable[0];
-        return ok ?? (first ? { provider_id: first.provider.id, model_id: first.model.id } : null);
+        return ok || (first ? { provider_id: first.provider.id, model_id: first.model.id } : null);
       })();
   const model = chosen ?? derived;
   const found = findModel(core, model);
@@ -95,7 +158,8 @@ function Conversation({ id }: { id?: string }) {
   const available = !!model && usable.some((u) => same({ provider_id: u.provider.id, model_id: u.model.id }, model));
   const busy = !!view?.some(running);
 
-  useTitle(thread?.title ?? t("chat.newTitle"));
+  const title = thread ? thread.title || thread.branch || t("list.untitled") : t("chat.newTitle");
+  useTitle(title);
 
   useEffect(() => {
     delete nextView.pickAgent;
@@ -419,7 +483,19 @@ function Conversation({ id }: { id?: string }) {
             setLastAgent(next);
           }}
         />
-        <h1 className="min-w-0 flex-1 truncate font-semibold">{thread?.title ?? t("chat.newTitle")}</h1>
+        <h1 className="min-w-0 truncate font-semibold">{title}</h1>
+        {project && (
+          <span className="flex min-w-0 items-center gap-1 text-sm text-muted">
+            <span className="truncate">{project.name}</span>
+            {workspace?.branch && (
+              <>
+                <GitBranch aria-hidden className="size-3.5 shrink-0" />
+                <span className="truncate">{workspace.branch}</span>
+              </>
+            )}
+          </span>
+        )}
+        <span className="flex-1" />
         {percent >= 60 && (
           <Hint text={t("chat.context.meterHint")}>
             <span tabIndex={0} className="tabular shrink-0 text-sm text-muted">
@@ -427,6 +503,20 @@ function Conversation({ id }: { id?: string }) {
               <span className="sr-only">. {t("chat.context.meterHint")}</span>
             </span>
           </Hint>
+        )}
+        {workspace && (
+          <>
+            {workspace.pr_url && <ExternalLink href={workspace.pr_url}>{t("finish.pr", { number: workspace.pr_number ?? "" })}</ExternalLink>}
+            {workspace.worktree && (
+              <Button size="sm" onClick={onFinish} disabled={busy}>
+                <GitPullRequest aria-hidden />
+                {t(workspace.pr_number === null ? "finish.button" : "finish.again")}
+              </Button>
+            )}
+            <IconButton label={t(prefs.showChanges ? "changes.hide" : "changes.show")} aria-pressed={prefs.showChanges} onClick={() => setPrefs({ showChanges: !prefs.showChanges })}>
+              <FileDiff aria-hidden />
+            </IconButton>
+          </>
         )}
       </ContentHeader>
       <div ref={statusRef} role="status" data-testid="chat-status" className="sr-only" />
@@ -464,7 +554,7 @@ function Conversation({ id }: { id?: string }) {
             ) : view.length === 0 ? (
               <div className="flex flex-col items-center gap-1 py-16 text-center">
                 {agent && <AgentAvatar agent={agent} size={64} className="mb-2" />}
-                <h2 className="text-xl font-semibold">{agent ? agent.name : t("chat.empty.title")}</h2>
+                <h2 className="text-xl font-semibold">{agent ? agent.name : (workspace?.branch ?? project?.name ?? t("chat.empty.title"))}</h2>
                 {agent?.role && <p className="text-muted">{agent.role}</p>}
                 {agent?.description && <p className="max-w-md text-muted">{agent.description}</p>}
                 {agent && <p className="mt-2">{t("chat.empty.agent", { agent: agent.name })}</p>}
@@ -502,6 +592,11 @@ function Conversation({ id }: { id?: string }) {
           </Button>
         )}
         <div className="mx-auto flex w-full max-w-content flex-col gap-2 px-4 pb-2">
+          {notice && (
+            <Banner tone="success" onDismiss={onNotice}>
+              {notice}
+            </Banner>
+          )}
           {!id && onlyLocal && localProvider && !prefs.dismissedLocalFound && (
             <Banner
               tone="info"
