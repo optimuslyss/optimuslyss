@@ -107,7 +107,7 @@ function wake() {
 function tick() {
   timer = undefined;
   if (Date.now() - lastInput > REST_AFTER_MS) return; // the next input wakes them
-  timer = setTimeout(tick, 700 + Math.random() * 1300);
+  timer = setTimeout(tick, 3000 + Math.random() * 3000); // about as often as a person blinks
   if (document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const all = document.querySelectorAll<SVGElement>(".bot-eyes:not([data-mood='asleep'])");
   const el = all[Math.floor(Math.random() * all.length)];

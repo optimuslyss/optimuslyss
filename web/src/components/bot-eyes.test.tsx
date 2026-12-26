@@ -24,7 +24,7 @@ describe("bot eyes", () => {
     try {
       const eyes = render(<BotEyes id="generalist" />).container.querySelector(".bot-eyes") as SVGElement;
       const seen = new Set<string | undefined>();
-      for (let i = 0; i < 400; i++) {
+      for (let i = 0; i < 1200; i++) {
         fireEvent.pointerMove(window);
         vi.advanceTimersByTime(2000);
         seen.add(eyes.dataset.look);
@@ -46,7 +46,9 @@ describe("bot eyes", () => {
       seen.observe(eyes, { attributes: true });
       const moved = () => (moves += seen.takeRecords().length);
       vi.advanceTimersByTime(55_000);
-      expect(moved()).toBeGreaterThan(10);
+      const awake = moved();
+      expect(awake).toBeGreaterThan(0);
+      expect(awake).toBeLessThan(40); // one move every 3 to 6 s, and a blink is two changes
       vi.advanceTimersByTime(10_000);
       moved();
       const resting = moves;
@@ -55,7 +57,7 @@ describe("bot eyes", () => {
       expect(moved()).toBe(resting);
       expect(eyes.classList.contains("is-blinking")).toBe(false);
       fireEvent.keyDown(window, { key: "a" });
-      vi.advanceTimersByTime(10_000);
+      vi.advanceTimersByTime(50_000);
       expect(moved()).toBeGreaterThan(resting);
       unmount();
       expect(vi.getTimerCount()).toBe(0);
