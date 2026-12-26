@@ -153,40 +153,47 @@ pub fn version_cmp(a: &str, b: &str) -> std::cmp::Ordering {
 /// script, its interpreter's. A package tree (`…/node_modules/…`) opens the
 /// folder that holds the outermost `node_modules`; a versioned install
 /// (`…/claude/versions/2.1.357`) the folder above `versions`; anything else
-/// its `bin` folder or the file alone (as `shell_run` does).
-pub fn install_grants(exe: &Path, path: Option<&OsStr>) -> Vec<PathBuf> {
-    let mut grants = vec![install_root(exe)];
+/// its `bin` folder or the file alone (as `shell_run` does). A tree shared
+/// with the rest of the home (`~/.local/bin/agy`) is never opened: only the file.
+pub fn install_grants(exe: &Path, path: Option<&OsStr>, home: &Path) -> Vec<PathBuf> {
+    // `exe` is canonical, and so must be the home it is compared with.
+    #[allow(clippy::disallowed_methods)]
+    let home = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_owned());
+    let mut grants = vec![install_root(exe, &home)];
     if let Some(interp) = interpreter(exe, path) {
-        grants.push(install_root(&interp));
+        grants.push(install_root(&interp, &home));
     }
     grants
 }
 
-fn install_root(exe: &Path) -> PathBuf {
+fn install_root(exe: &Path, home: &Path) -> PathBuf {
+    // The home, `~/.local` and `~/.local/share` hold other programs' data and logins.
+    let shared = home.join(".local/share");
+    let own = |root: &&Path| !shared.starts_with(root);
     let comps: Vec<_> = exe.ancestors().collect();
     if let Some(nm) = comps
         .iter()
         .rev()
         .find(|a| a.file_name().is_some_and(|n| n == "node_modules"))
-        && let Some(root) = nm.parent()
     {
-        return root.to_owned();
+        return nm.parent().filter(own).unwrap_or(nm).to_owned();
     }
-    if let Some(dir) = exe.parent()
-        && dir.file_name().is_some_and(|n| n == "versions")
-        && let Some(root) = dir.parent()
-    {
-        return root.to_owned();
-    }
-    match exe.parent() {
+    let Some(dir) = exe.parent() else {
+        return exe.to_owned();
+    };
+    let root = match dir.file_name().and_then(OsStr::to_str) {
+        Some("versions") => dir.parent(),
         // A `bin` inside an install prefix (`…/installation/bin/node`) needs the prefix.
-        Some(bin) if bin.file_name().is_some_and(|n| n == "bin") => bin
-            .parent()
-            .filter(|p| !SYSTEM_DIRS.iter().any(|s| Path::new(s) == *p) && *p != Path::new("/"))
-            .unwrap_or(bin)
-            .to_owned(),
-        _ => exe.to_owned(),
-    }
+        Some("bin") => dir.parent().map(|p| {
+            if p == Path::new("/") || SYSTEM_DIRS.iter().any(|s| Path::new(s) == p) {
+                dir
+            } else {
+                p
+            }
+        }),
+        _ => None,
+    };
+    root.filter(own).unwrap_or(exe).to_owned()
 }
 
 /// The interpreter named on a `#!` line (`#!/usr/bin/env node` is looked up in `path`).
@@ -234,7 +241,7 @@ pub fn probe_policy(
             // Bun opens it again for writing, besides the inherited descriptor.
             .chain(std::iter::once(PathBuf::from("/dev/null")))
             .collect(),
-        read_only: install_grants(exe, path)
+        read_only: install_grants(exe, path, home)
             .into_iter()
             .chain(profile.config.iter().filter_map(existing))
             .chain(
@@ -380,24 +387,52 @@ mod tests {
 
     #[test]
     fn install_roots_open_the_package_tree_not_the_home() {
-        let p = Path::new("/h/.bun/install/global/node_modules/@openai/codex/bin/codex.js");
-        assert_eq!(install_root(p), Path::new("/h/.bun/install/global"));
-        let p = Path::new("/h/.local/share/claude/versions/2.1.357");
-        assert_eq!(install_root(p), Path::new("/h/.local/share/claude"));
-        let p = Path::new("/h/.local/share/fnm/node-versions/v24/installation/bin/node");
-        assert_eq!(
-            install_root(p),
-            Path::new("/h/.local/share/fnm/node-versions/v24/installation")
-        );
-        // A system bin stays the bin, never `/usr`; a loose file stays the file.
-        assert_eq!(
-            install_root(Path::new("/usr/bin/node")),
-            Path::new("/usr/bin")
-        );
-        assert_eq!(
-            install_root(Path::new("/h/.local/agy")),
-            Path::new("/h/.local/agy")
-        );
+        for (exe, root) in [
+            (
+                "/h/.bun/install/global/node_modules/@openai/codex/bin/codex.js",
+                "/h/.bun/install/global",
+            ),
+            (
+                "/h/.local/share/claude/versions/2.1.357",
+                "/h/.local/share/claude",
+            ),
+            (
+                "/h/.local/share/fnm/node-versions/v24/installation/bin/node",
+                "/h/.local/share/fnm/node-versions/v24/installation",
+            ),
+            ("/h/.opencode/bin/opencode", "/h/.opencode"),
+            // A system bin stays the bin, never `/usr`; a loose file stays the file.
+            ("/usr/bin/node", "/usr/bin"),
+            ("/h/.local/agy", "/h/.local/agy"),
+            // Folders shared with the rest of the home are never opened whole.
+            ("/h/.local/bin/agy", "/h/.local/bin/agy"),
+            ("/h/bin/agy", "/h/bin/agy"),
+            (
+                "/h/.local/share/versions/1.0",
+                "/h/.local/share/versions/1.0",
+            ),
+            ("/h/node_modules/x/cli.js", "/h/node_modules"),
+        ] {
+            assert_eq!(
+                install_root(Path::new(exe), Path::new("/h")),
+                Path::new(root),
+                "{exe}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_home_behind_a_link_is_still_the_home() {
+        let dir = tempfile_dir();
+        let bin = dir.join("real/.local/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let exe = bin.join("agy");
+        write_exec(&exe, b"\x7fELF");
+        let home = dir.join("home");
+        std::os::unix::fs::symlink(dir.join("real"), &home).unwrap();
+        assert_eq!(install_grants(&exe, None, &home), [exe]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -411,7 +446,7 @@ mod tests {
         std::fs::create_dir_all(script.parent().unwrap()).unwrap();
         write_exec(&script, b"#!/usr/bin/env node\nconsole.log(1)\n");
         let path = std::env::join_paths([&bin]).unwrap();
-        let grants = install_grants(&script, Some(&path));
+        let grants = install_grants(&script, Some(&path), Path::new("/h"));
         assert_eq!(grants[0], dir);
         assert_eq!(grants[1], dir, "node's prefix is the same temp dir here");
         let _ = std::fs::remove_dir_all(&dir);
