@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Status | Proposto (aguarda aprovação do Jean) |
+| Status | Aprovado pelo Jean em 2026-12-26 |
 | Data | 2026-12-26 |
 | Dono | Atlas |
 | Base | `01-PRD.md` (PRJ-01 a PRJ-04, HUB-06), `design/m1-primeiro-agente.md` (§11 tokens), `design/m2-estudio-de-agentes.md` (§6.3 avatares), `arquitetura/m3-plano.md` (§9), `seguranca/ameacas-m2.md` (A-02, A-05, A-06) |
@@ -19,8 +19,9 @@ Referência de organização: a Orca (MIT), estudada pela captura e pela documen
    - **Bots:** grupos de bots ou um bot sozinho, em conversa que trabalha onde ele quiser, inclusive dentro de um projeto.
 4. Numa sessão de projeto: **conversa + arquivos alterados com diff**.
 5. **O agente faz commit no worktree**, com o `git` normal, sem ferramenta especial.
+6. **Worktree finalizado vira Pull Request para a `main`.**
 
-**Fora deste desenho:** terminal, editor de código, navegador embutido, abas e painéis divididos, comentários em linha do diff, push e PR pelo app, app mobile.
+**Fora deste desenho:** terminal, editor de código, navegador embutido, abas e painéis divididos, comentários em linha do diff, revisão e merge do PR dentro do app, app mobile.
 
 **Seria um fracasso se:** uma sessão alterasse arquivos de outro worktree; o app apagasse trabalho não salvo; a aba Projetos aparecesse na `main` sem o núcleo por trás; a memória passasse da meta do SRS §12.2 (300 MB, no máximo 10 MB a mais no marco).
 
@@ -50,7 +51,7 @@ A tela continua dizendo "worktree": é uma pasta própria com branch próprio. A
 | | Entrega | Depende de | Vai para a `main` |
 |---|---|---|---|
 | 1a | Temas e refino visual | nada | assim que passar |
-| 1b | Os 16 sólidos | aprovação da folha pelo Jean | assim que passar |
+| 1b | Os 16 sólidos | nada | assim que passar |
 | 2 | Modos Projetos e Bots e painel de alterações, com dados simulados | 1a | **só junto da 3** |
 | 3 | Núcleo: projetos, sessões e worktrees (substitui a fatia (j)) | PRs #80 e #81 | depois da revisão de segurança |
 | 4 | Grupos na tela | fatia (t) do M3 | com a (t) |
@@ -123,7 +124,7 @@ Sem rosto, braços nem objetos. Material fosco, tipo argila, quinas bem arredond
 - **Os ids não mudam.** Um bot existente mantém a cor escolhida e recebe a forma nova sem migração. No seletor, o nome passa a ser o da forma; a sugestão por papel continua.
 - Continuam brancos no arquivo e pintados pela cor livre do usuário (`mix-blend-multiply`). O ladrilho perde a borda e ganha um fundo com a cor do bot bem diluída.
 - Script em `scripts/avatars/render.py` (Blender em segundo plano), versionado. WebP de 256 px, até 16 KB cada e 160 KB no conjunto; CC0; `public/avatars/README.md` reescrito.
-- **Portão:** o Jean aprova uma folha com os 16 em 20, 32 e 64 px, em tema claro e escuro, antes da troca. A 20 px, as 16 silhuetas precisam ser distinguíveis.
+- **Folha:** os 16 em 20, 32 e 64 px, em tema claro e escuro, para o Jean conferir. A 20 px, as 16 silhuetas precisam ser distinguíveis.
 
 ## 5. Entrega 2: os dois modos
 
@@ -193,13 +194,21 @@ Nome, pasta, bots autorizados, "Confio neste projeto" (§6.4) e se o **modelo di
 
 Apagar a conversa e remover o worktree são escolhas separadas. O diálogo diz quantos arquivos não commitados e quantos commits fora da base existem. O padrão é **manter a pasta**. O diálogo também avisa se há commits que ainda não chegaram ao projeto. O branch do projeto nunca é apagado pelo app.
 
+### 5.6 Finalizar: abre o Pull Request
+
+- Toda sessão em worktree tem o botão **Finalizar**. O diálogo mostra a base (o branch padrão do repositório, em geral `main`), os commits que vão, o título (o da sessão) e a descrição (a lista de commits), editáveis.
+- Confirmar envia o branch e abre o PR. A sessão passa a mostrar "PR #12" com o link e continua utilizável: finalizar de novo envia os commits novos para o mesmo PR.
+- Com arquivos não commitados, o diálogo avisa que eles não vão e oferece voltar para pedir o commit ao agente. Sem nenhum commit, o botão explica por que não há o que enviar.
+- Só o dono publica: o agente não tem ferramenta para isso. O merge continua no GitHub.
+- Falta o `gh`, falta login ou o `origin` não é do GitHub: a tela diz qual dos três e o que fazer. O branch continua no projeto; nada se perde.
+
 ## 6. Entrega 3: o núcleo
 
 ### 6.1 Modelo
 
 Migration nova, `0005` (a `0004` já está na `main`):
 
-- **`workspaces`**: `id`, `project_id`, `kind` (`root` ou `worktree`), `path` (único entre as não removidas), `branch`, `base_ref`, `base_sha`, `published_sha`, `created_at`, `removed_at`.
+- **`workspaces`**: `id`, `project_id`, `kind` (`root` ou `worktree`), `path` (único entre as não removidas), `branch`, `base_ref`, `base_sha`, `published_sha`, `pr_number`, `pr_url`, `created_at`, `removed_at`.
 - **`threads.workspace_id`**, nulo para as conversas de hoje. `threads.project_id` já existe.
 - **`agents.kind`** (`bot` ou `direct`). Cada projeto tem uma linha `direct`, invisível nas listas, sem persona, memória nem MCP. Ela existe porque `tasks`, aprovações, custo e auditoria apontam para um agente; assim "Sempre" numa sessão com modelo direto vale só naquele projeto.
 - `agent_projects` (criada na `0004`, ainda sem uso) passa a guardar que o dono autorizou aquele bot naquele projeto.
@@ -223,6 +232,7 @@ Pontos do código que hoje usam `agent.workdir` num turno: `oly-core/src/chat.rs
 - **Criar:** clone leve em `~/optimuslyss/worktrees/<projeto>/<nome>`, fora da pasta de dados do app, que é negada aos agentes. Os objetos são compartilhados com o projeto, só para leitura (no teste, 140 KB por sessão num repositório de 29 MB). O `origin` aponta para o endereço real, e os hooks do projeto são copiados. Uma referência em `refs/optimuslyss/` segura os commits da base, para o `git gc` do projeto não apagar o que a sessão usa.
 - **Commit do agente:** pelo `git` do terminal dele. Nome e e-mail vêm da configuração do dono, passados por variável de ambiente. Os hooks rodam dentro do isolamento da sessão. O commit sai sem assinatura GPG ou SSH, porque os agentes não alcançam as chaves.
 - **Levar ao projeto:** no fim de cada turno, o app traz o branch da sessão para o repositório do projeto. Só sobrescreve se o branch ainda estiver onde o app deixou (`published_sha`). Se alguém o moveu, ou se ele está aberto na pasta do projeto, o git recusa: nada se perde e o painel explica o que fazer.
+- **Finalizar:** o app envia o branch da sessão a partir do repositório do projeto e abre o PR pelo `gh` instalado, com o login do dono. Esses dois comandos são os únicos com rede e credenciais: rodam fora do alcance do agente, com os hooks do repositório desligados, só depois do clique, e ficam na auditoria. O envio nunca é forçado: se o branch remoto andou por fora, para e avisa. O número do PR fica em `workspaces.pr_number` e `pr_url`.
 - **Pasta do projeto** (sessão sem worktree): o commit vai direto para o `.git` dela, como em qualquer pasta liberada do M2.
 - Os comandos do próprio app rodam no `oly-sandbox`, sem rede, com hooks, `fsmonitor`, diff externo e `textconv` desligados: a configuração de um repositório pode executar programas (A-06).
 - O nome do branch é validado pelo próprio git e nunca começa com `-`. A base é uma referência local. Arquivos do Git LFS vêm só como ponteiro e submódulos não são baixados.
@@ -235,11 +245,11 @@ Pontos do código que hoje usam `agent.workdir` num turno: `oly-core/src/chat.rs
 - **"Confio neste projeto"**, desligado por padrão e com confirmação nativa, trata o conteúdo da pasta como limpo e devolve o "Sempre". Vale para modelos por API e locais. Nas sessões por CLI todo comando continua pedindo, porque o app não vê o que o CLI leu (`m3-plano` §6.1).
 - **Configuração do Claude dentro do repositório.** Hoje o turno usa `--setting-sources project,local` (Q8), e a pasta é do próprio bot. Num repositório, isso carregaria hooks e permissões escritos por terceiros: os hooks rodariam sem passar pelo cartão. A sessão de projeto precisa passar `disableAllHooks: true` em `--settings` e impedir que o `permissions.allow` do repositório libere ferramenta sem perguntar. Teste com um repositório armadilha. Codex, OpenCode e agy: mesma verificação na fatia de cada um.
 - **Commit sem cartão.** Num worktree, `git add` e `git commit` não pedem confirmação quando o isolamento é total. O commit fica na pasta da sessão, e um hook só alcança o que o agente já pode alterar, sem rede. Com isolamento parcial, ou na pasta do projeto, pede como qualquer comando. A regra vale também para o pedido que chega dos CLIs e precisa do aval da revisão de segurança.
-- **Push fica de fora:** exige rede e as credenciais do dono, que são negadas aos agentes.
+- **O agente não faz push:** exige rede e as credenciais do dono, que são negadas aos agentes. Quem publica é o app, no Finalizar (§5.6).
 
 ### 6.5 Comandos
 
-`project.create`, `project.list`, `project.update`, `project.archive`, `session.create {project_id, place, who}`, `workspace.list`, `workspace.changes`, `workspace.diff {path}`, `workspace.remove`. O `chat.send` não muda: a sessão já existe quando a primeira mensagem sai. `thread.list` passa a devolver projeto, branch e quem responde. Linha do tempo, visão geral e caixa única seguem o `m3-plano` §9.1.
+`project.create`, `project.list`, `project.update`, `project.archive`, `session.create {project_id, place, who}`, `workspace.list`, `workspace.changes`, `workspace.diff {path}`, `workspace.finish {title, body}`, `workspace.remove`. O `chat.send` não muda: a sessão já existe quando a primeira mensagem sai. `thread.list` passa a devolver projeto, branch e quem responde. Linha do tempo, visão geral e caixa única seguem o `m3-plano` §9.1.
 
 ## 7. Entrega 4: grupos
 
@@ -254,11 +264,11 @@ Nenhuma. O commit pelo agente foi decidido pelo Jean em 2026-12-26.
 ## 9. Pronto quando
 
 - **1a:** os 5 temas funcionam com Sistema, Claro e Escuro, sem piscar ao abrir; o teste de contraste passa; quem já usava o app vê o tema de antes.
-- **1b:** folha aprovada pelo Jean; tamanhos dentro do limite; bots existentes com a mesma cor.
+- **1b:** folha pronta para o Jean conferir (ele pediu a troca direto na `main` em 2026-12-26); tamanhos dentro do limite; bots existentes com a mesma cor.
 - **2:** os dois modos, a nova sessão e o painel funcionam com dados simulados, por teclado e com `axe` limpo; textos em pt-BR e en.
 - **3:** as 8 regras da §6.2 e o repositório armadilha com teste automatizado; revisão de segurança sem achado alto; memória ociosa medida contra a meta.
 - **4:** grupo com três bots conclui uma tarefa num worktree sem dois membros escreverem ao mesmo tempo.
-- **Demo:** dois worktrees do mesmo projeto trabalhando em paralelo, um com o Claude direto e outro com um bot, cada um fazendo os próprios commits, que aparecem no repositório do projeto, e cada painel mostrando só as próprias alterações.
+- **Demo:** dois worktrees do mesmo projeto trabalhando em paralelo, um com o Claude direto e outro com um bot, cada um fazendo os próprios commits, que aparecem no repositório do projeto; finalizar cada um abre o próprio PR; e cada painel mostrando só as próprias alterações.
 
 ## 10. Decisões do Atlas, para conferir
 
