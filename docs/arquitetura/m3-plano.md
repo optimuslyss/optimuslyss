@@ -217,6 +217,8 @@ Cada recusa gera auditoria (`gate.denied`, com o código) e um `ApiError` com c�
 
 ### 9.1 Projetos (PRJ-01, PRJ-02, PRJ-04)
 
+> **Mudou em 2026-12-26** (`docs/design/m3-interface-projetos-e-bots.md`, §6): a pasta de trabalho é da **sessão**, não do agente. Ligar um agente ao projeto só registra a autorização; não cria grant de pasta. O `cwd` do turno vem do worktree da sessão. Onde o texto abaixo diz o contrário, vale o desenho novo.
+
 - `project.create {name, description?, root_path}`: a pasta passa pelo `check_folder` do M2. Uma pasta que contém caminho negado (pasta pessoal, `/`) é recusada.
 - Ligar um agente ao projeto (`agent_projects`) cria o grant da pasta do projeto com `origin = 'project'`, ler e editar, depois da confirmação nativa: amplia permissão, como o `agent.grants_put` do M2. Desligar apaga só os grants `origin = 'project'` daquele projeto.
 - A conversa de um agente dentro do projeto roda com `cwd` na pasta do projeto (CLI e `shell_run`); fora de projeto, no `work/` do agente, como no M2.
