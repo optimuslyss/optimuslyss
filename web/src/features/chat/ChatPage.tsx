@@ -45,13 +45,17 @@ export function ChatPage({ id }: { id?: string }) {
   const { api, setOpenThread } = core;
   const thread = core.threads?.find((x) => x.id === id);
   const [found, setFound] = useState<Workspace>();
+  const [covering, setCovering] = useState<string>();
   const [finishing, setFinishing] = useState(false);
   const [sent, setSent] = useState<{ thread: string; text: string }>();
   const workspace = found && found.id === thread?.workspace_id ? found : undefined;
 
   useEffect(() => {
     setOpenThread(id);
-    return () => setOpenThread(undefined);
+    return () => {
+      setOpenThread(undefined);
+      setCovering(undefined);
+    };
   }, [id, setOpenThread]);
 
   const projectId = thread?.project_id;
@@ -63,15 +67,18 @@ export function ChatPage({ id }: { id?: string }) {
   useEffect(loadWorkspace, [loadWorkspace]);
 
   if (!id && listMode === "bots" && usableModels(core).length === 0 && !core.threads?.length) return <Onboarding />;
-  const panel = showChanges && workspace;
+  // Side by side the panel follows the preference. In a narrower window it covers the chat, so it only opens on request.
+  const changesOpen = wide ? showChanges : !!id && covering === id;
+  const setChangesOpen = (open: boolean) => (wide ? setPrefs({ showChanges: open }) : setCovering(open ? id : undefined));
+  const panel = changesOpen && workspace;
   return (
     <ListLayout list={<ThreadList active={id} />} listTitle={t("chat.list.title")}>
       <div className="flex min-h-0 flex-1">
         <div className={cn("flex min-w-0 flex-1 flex-col", panel && !wide && "hidden")}>
-          <Conversation key={id ?? "new"} id={id} workspace={workspace} onFinish={() => setFinishing(true)} notice={sent && sent.thread === id ? sent.text : undefined} onNotice={() => setSent(undefined)} />
+          <Conversation key={id ?? "new"} id={id} workspace={workspace} changesOpen={changesOpen} onChangesOpen={setChangesOpen} onFinish={() => setFinishing(true)} notice={sent && sent.thread === id ? sent.text : undefined} onNotice={() => setSent(undefined)} />
         </div>
         <Suspense>
-          {panel && <ChangesPanel key={workspace.id} workspace={workspace} wide={wide} onClose={() => setPrefs({ showChanges: false })} />}
+          {panel && <ChangesPanel key={workspace.id} workspace={workspace} wide={wide} onClose={() => setChangesOpen(false)} />}
           {finishing && workspace && (
             <FinishDialog
               workspace={workspace}
@@ -93,6 +100,8 @@ export function ChatPage({ id }: { id?: string }) {
 function Conversation({
   id,
   workspace,
+  changesOpen,
+  onChangesOpen,
   onFinish,
   notice,
   onNotice,
@@ -100,6 +109,8 @@ function Conversation({
   id?: string;
   /** The folder of a project session (design M3 5.4). */
   workspace?: Workspace;
+  changesOpen: boolean;
+  onChangesOpen: (open: boolean) => void;
   onFinish: () => void;
   notice?: string;
   onNotice: () => void;
@@ -513,7 +524,7 @@ function Conversation({
                 {t(workspace.pr_number === null ? "finish.button" : "finish.again")}
               </Button>
             )}
-            <IconButton label={t(prefs.showChanges ? "changes.hide" : "changes.show")} aria-pressed={prefs.showChanges} onClick={() => setPrefs({ showChanges: !prefs.showChanges })}>
+            <IconButton label={t(changesOpen ? "changes.hide" : "changes.show")} aria-pressed={changesOpen} onClick={() => onChangesOpen(!changesOpen)}>
               <FileDiff aria-hidden />
             </IconButton>
           </>
