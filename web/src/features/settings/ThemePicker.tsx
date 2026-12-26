@@ -2,6 +2,7 @@ import { useT } from "../../i18n";
 import { usePrefs, type Prefs, type Theme } from "../../lib/prefs";
 import { DARK_THEMES, LIGHT_THEMES } from "../../lib/themes";
 import { cn } from "../../lib/utils";
+import { Segmented } from "../../components/ui/segmented";
 
 const MODES: Theme[] = ["system", "light", "dark"];
 
@@ -11,20 +12,13 @@ export function ThemePicker({ save }: { save: (patch: Partial<Prefs>) => void })
   const prefs = usePrefs();
   return (
     <div className="flex flex-col gap-5">
-      <fieldset>
-        <legend className="mb-2 text-sm font-medium">{t("settings.theme")}</legend>
-        <div className="inline-flex rounded-lg border border-border bg-sunken p-0.5">
-          {MODES.map((mode) => (
-            <label
-              key={mode}
-              className="flex h-control cursor-pointer items-center rounded-md px-4 text-muted has-[:checked]:bg-surface has-[:checked]:font-medium has-[:checked]:text-foreground has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring"
-            >
-              <input type="radio" name="theme" value={mode} checked={prefs.theme === mode} onChange={() => save({ theme: mode })} className="sr-only" />
-              {t(`settings.theme.${mode}`)}
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      <Segmented
+        label={t("settings.theme")}
+        name="theme"
+        options={MODES.map((id) => ({ id, label: t(`settings.theme.${id}`) }))}
+        value={prefs.theme}
+        onChange={(theme) => save({ theme })}
+      />
       <Palettes legend={t("settings.theme.lightPalette")} name="light-theme" options={LIGHT_THEMES} value={prefs.lightTheme} onChange={(lightTheme) => save({ lightTheme })} />
       <Palettes legend={t("settings.theme.darkPalette")} name="dark-theme" options={DARK_THEMES} value={prefs.darkTheme} onChange={(darkTheme) => save({ darkTheme })} />
     </div>

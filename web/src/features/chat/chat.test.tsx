@@ -75,7 +75,7 @@ describe("first opening, configured", () => {
     await ready();
     const nav = await screen.findByRole("navigation", { name: "Conversas" });
     expect(await within(nav).findByText("Suas conversas aparecem aqui.")).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Assistente" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2, name: "Assistente" })).toBeTruthy();
     expect(screen.getByText("Comece uma conversa com Assistente.")).toBeTruthy();
   });
 });
@@ -316,12 +316,15 @@ describe("conversation", () => {
     expect(lastReply().textContent).toContain("Mais detalhes em");
   });
 
-  it("thread list: groups, rename with F2 and delete with confirmation", async () => {
+  it("thread list: folds by bot, rename with F2 and delete with confirmation", async () => {
     const { user } = renderApp();
     await ready();
     const nav = await screen.findByRole("navigation", { name: "Conversas" });
-    expect(within(nav).getByRole("heading", { name: "Hoje" })).toBeTruthy();
-    expect(within(nav).getByRole("heading", { name: "Ontem" })).toBeTruthy();
+    const bot = within(nav).getByRole("button", { name: "Assistente", expanded: true });
+    await user.click(bot);
+    expect(within(nav).queryByRole("link", { name: /Script de backup/ })).toBeNull();
+    expect(within(nav).getByRole("link", { name: /Limpar temporários do site/ })).toBeTruthy(); // Revisora's
+    await user.click(bot);
     const item = within(nav).getByRole("link", { name: /Script de backup/ });
     item.focus();
     await user.keyboard("{F2}");

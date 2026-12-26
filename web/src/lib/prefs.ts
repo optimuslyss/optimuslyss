@@ -15,6 +15,10 @@ export type Prefs = {
   lastRoute: string;
   /** The one-time M2 banner "Suas conversas agora são com o agente…" was closed (plan C-1). */
   m2IntroSeen: boolean;
+  /** How the list of conversations is organised (design M3 5.1). */
+  listMode: "projects" | "bots";
+  /** The changes panel of a project session is open (5.4). */
+  showChanges: boolean;
 };
 const PAGES = ["/chat", "/agents", "/providers", "/mcp", "/costs", "/settings"];
 
@@ -27,7 +31,7 @@ function systemLang(): Lang {
 }
 
 function load(): Prefs {
-  const base: Prefs = { theme: "system", lightTheme: "nevoa", darkTheme: "grafite", lang: systemLang(), dismissedLocalFound: false, lastRoute: "/chat", m2IntroSeen: false };
+  const base: Prefs = { theme: "system", lightTheme: "nevoa", darkTheme: "grafite", lang: systemLang(), dismissedLocalFound: false, lastRoute: "/chat", m2IntroSeen: false, listMode: "bots", showChanges: true };
   try {
     const p = { ...base, ...(JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Prefs>) };
     return {
