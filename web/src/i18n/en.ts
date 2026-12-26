@@ -678,4 +678,9 @@ export const en: Record<MessageKey, string> = {
   "chat.msg.waitingSlot": "Queued: the {{vendor}} subscription already has {{limit}} agents working. It starts as soon as one finishes.",
   "settings.cliSlots.label": "Agents at once per subscription",
   "settings.cliSlots.hint": "Applies to each CLI subscription (Claude Code, Codex...). Above it, requests wait in the queue.",
+  "clis.login.codex": "{{cli}} needs to sign in to your ChatGPT account through the app. The login stays in a folder of the app only; the terminal's stays as it is.",
+  "clis.login.start": "Sign in to {{cli}}",
+  "clis.login.code": "Enter this code on the ChatGPT page:",
+  "clis.login.open": "Open the sign-in page",
+  "errors.cli_login_not_allowed": "The app does not log in to this CLI. Log in through the CLI itself in a terminal.",
 };

@@ -576,6 +576,13 @@ export type CliIntegrity =
 /**  Version blocked by the catalog or below its minimum: blocked (`cli_blocked`). */
 "blocked_version";
 
+/**  A device-code login the owner finishes in the browser (Codex only). */
+export type CliLoginStarted = {
+	/**  Opened through `app.open_external`, with the core's confirmation. */
+	verification_url: string,
+	user_code: string,
+};
+
 /**
  *  An agent CLI as last checked (HUB-03). Never carries what the CLI said
  *  about the account (e-mail, organisation, plan): only the login boolean.
@@ -1703,6 +1710,7 @@ export function commands(t: Transport) {
     providerDetectClis: (params: Empty) => t.call<CliDetectionList>("provider.detect_clis", "provider_detect_clis", params),
     providerCliConnect: (params: CliConnectParams) => t.call<Provider>("provider.cli_connect", "provider_cli_connect", params),
     providerCliVerify: (params: ProviderRef) => t.call<Provider>("provider.cli_verify", "provider_cli_verify", params),
+    providerCliLoginStart: (params: ProviderRef) => t.call<CliLoginStarted>("provider.cli_login_start", "provider_cli_login_start", params),
     appSubscribe: (params: SubscribeParams, onEvent: (event: CoreEvent) => void) => t.stream<Subscription>("app.subscribe", "app_subscribe", params, onEvent),
   };
 }

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { arrowNav } from "../../lib/keys";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { CircleHelp, Ellipsis, Plus } from "lucide-react";
-import type { Model, ModelList, Provider } from "../../api/bindings";
+import type { CliLoginStarted, Model, ModelList, Provider } from "../../api/bindings";
 import { asApiError, isUsable, useCore } from "../../core/core";
 import { errorText, useT, type MessageKey } from "../../i18n";
 import { fmtDate, fmtPricePerM, fmtTime, fmtTokens, isToday } from "../../lib/format";
@@ -19,6 +19,7 @@ import { Input } from "../../components/ui/field";
 import { Banner, IconButton, menuItemClass, popoverClass, Skeleton, StatusLabel } from "../../components/ui/misc";
 import { startChatWith } from "../chat/session";
 import { CliPanel } from "./CliPanel";
+import { ExternalLink } from "../../components/external-link";
 
 export function ProvidersPage({ id }: { id?: string }) {
   const t = useT();
@@ -299,25 +300,55 @@ function ProviderDetail({ provider: p }: { provider: Provider }) {
 function CliLoginHelp({ provider: p, testing }: { provider: Provider; testing: boolean }) {
   const t = useT();
   const core = useCore();
+  const [login, setLogin] = useState<CliLoginStarted>();
+  const [loginError, setLoginError] = useState<string>();
+  const [starting, setStarting] = useState(false);
   if (testing || p.status === "connected") return null;
   const detail = p.status_detail;
+  // Codex logs in through the app, on its own folder (Q10); Claude never does (HUB-03).
+  const appLogin = p.vendor === "codex" && p.status !== "blocked";
   const text =
     detail === "cli_logged_out"
-      ? t(p.vendor === "claude_code" ? "clis.login.claude" : "clis.login.other", { cli: p.label })
+      ? t(p.vendor === "claude_code" ? "clis.login.claude" : appLogin ? "clis.login.codex" : "clis.login.other", { cli: p.label })
       : detail
         ? errorText(t, { code: detail, message_key: `errors.${detail}`, params: {} }, { vendor: p.label })
-        : t("clis.login.unknown", { cli: p.label });
+        : t(appLogin ? "clis.login.codex" : "clis.login.unknown", { cli: p.label });
+  async function start() {
+    setStarting(true);
+    setLoginError(undefined);
+    try {
+      setLogin(await core.api.providerCliLoginStart({ provider_id: p.id }));
+    } catch (e) {
+      setLoginError(errorText(t, asApiError(e), { vendor: p.label }));
+    } finally {
+      setStarting(false);
+    }
+  }
   return (
     <Banner
       tone={p.status === "blocked" ? "danger" : "warning"}
       live={false}
       actions={
-        <Button size="sm" onClick={() => void core.testProvider(p.id)}>
-          {t("clis.login.check")}
-        </Button>
+        <>
+          {appLogin && !login && (
+            <Button size="sm" variant="primary" loading={starting} onClick={() => void start()}>
+              {t("clis.login.start", { cli: p.label })}
+            </Button>
+          )}
+          <Button size="sm" onClick={() => void core.testProvider(p.id)}>
+            {t("clis.login.check")}
+          </Button>
+        </>
       }
     >
       {text}
+      {login && (
+        <span className="mt-2 block">
+          {t("clis.login.code")} <strong className="select-text font-mono text-base">{login.user_code}</strong>{" "}
+          <ExternalLink href={login.verification_url}>{t("clis.login.open")}</ExternalLink>
+        </span>
+      )}
+      {loginError && <span className="mt-2 block text-destructive">{loginError}</span>}
     </Banner>
   );
 }

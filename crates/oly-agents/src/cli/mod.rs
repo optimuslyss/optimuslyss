@@ -12,6 +12,7 @@ pub mod agy;
 pub mod claude;
 pub mod codex;
 pub mod detect;
+pub mod rpc;
 pub mod run;
 
 use oly_sandbox::Gap;

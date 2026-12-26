@@ -13,8 +13,9 @@ use std::time::Instant;
 
 use futures_util::future::BoxFuture;
 use oly_agents::bridge::{Bridge, BridgeHost};
-use oly_agents::cli::run::{CliProcess, RunEnd, run_lines};
-use oly_agents::cli::{AgentEvent, StopKind, claude, detect};
+use oly_agents::cli::rpc::{Closed, Incoming, Rpc};
+use oly_agents::cli::run::{CliProcess, RunEnd, STALL, run_lines};
+use oly_agents::cli::{AgentEvent, StopKind, claude, codex, detect};
 use oly_agents::native::{AgentEnd, AgentOutcome, TurnEnd, tool_step};
 use oly_agents::tools::{Provenance, StepInfo, ToolHost, ToolOutput, TurnFlags};
 use oly_domain::events::{EventData, StreamBatch, StreamDelta, StreamKind, ToolStatus, ToolStep};
@@ -65,6 +66,11 @@ pub(crate) fn claude_call(id: &str, name: &str, input: &Value) -> ToolCall {
         "Edit" => Some((
             "fs_edit",
             json!({"path": s("file_path"), "old": s("old_string"), "new": s("new_string")}),
+        )),
+        // Codex's command items.
+        "commandExecution" => Some((
+            "shell_run",
+            json!({"argv": ["sh", "-c", s("command")], "network": true}),
         )),
         // Claude's shell has the network its process has.
         "Bash" => Some((
@@ -218,6 +224,20 @@ struct Collect {
     steps: Vec<ToolStep>,
     end: Option<StopKind>,
     error: Option<String>,
+    /// Codex reports each model call (`tokenUsage.last`): summed over the turn.
+    sum_usage: bool,
+}
+
+/// What every CLI turn needs, prepared once.
+struct CliTurn {
+    exe: PathBuf,
+    work: PathBuf,
+    policy: oly_sandbox::SpawnPolicy,
+    system: String,
+    model: Option<String>,
+    bridge_url: String,
+    exec: bool,
+    env_zero: Vec<String>,
 }
 
 fn u32_of(n: u64) -> u32 {
@@ -246,8 +266,8 @@ impl Core {
         token: &CancellationToken,
         topic: &str,
     ) -> Result<AgentOutcome, ApiError> {
-        if p.vendor != Vendor::ClaudeCode {
-            // Codex (slice d) and ACP (slice e) come next.
+        if !matches!(p.vendor, Vendor::ClaudeCode | Vendor::Codex) {
+            // OpenCode and agy (ACP) come in slice (e).
             return Err(ApiError::new("cli_not_supported_yet"));
         }
         let start = Instant::now();
@@ -330,66 +350,57 @@ impl Core {
         let _tmp = RemoveDir(tmp.clone());
         policy.read_write.push(tmp.clone());
         policy.tcp = oly_sandbox::ExtraTcp::Ports(vec![bridge.port()]);
-        policy.envs = [
+        let tmp_s = tmp.to_string_lossy().into_owned();
+        let mut envs = vec![
             (
                 claude::BRIDGE_TOKEN_ENV.to_owned(),
                 session.token().to_owned(),
             ),
-            (
-                "CLAUDE_CODE_TMPDIR".to_owned(),
-                tmp.to_string_lossy().into_owned(),
-            ),
-            ("TMPDIR".to_owned(), tmp.to_string_lossy().into_owned()),
-        ]
-        .into_iter()
-        .chain(meta.env_allow.iter().filter_map(|k| {
-            // Copied by name, as an opaque value, into this CLI's child only (§8.3, 1c).
-            std::env::var(k).ok().map(|v| (k.clone(), v))
-        }))
-        .collect();
+            ("TMPDIR".to_owned(), tmp_s.clone()),
+        ];
+        match p.vendor {
+            Vendor::ClaudeCode => envs.push(("CLAUDE_CODE_TMPDIR".to_owned(), tmp_s)),
+            _ => {
+                // The app's own CODEX_HOME (Q10): the owner's ~/.codex stays out.
+                let home = self.codex_home(&p.id)?;
+                policy.read_write.push(home.clone());
+                envs.push(("CODEX_HOME".to_owned(), home.to_string_lossy().into_owned()));
+            }
+        }
+        // Copied by name, as an opaque value, into this CLI's child only (§8.3, 1c).
+        envs.extend(
+            meta.env_allow
+                .iter()
+                .filter_map(|k| std::env::var(k).ok().map(|v| (k.clone(), v))),
+        );
+        policy.envs = envs;
         let tid = sent.thread_id.clone();
-        let mut resume = self
+        let resume = self
             .store
             .read(move |c| threads::cli_session_get(c, &tid))
             .await
             .map_err(store_err)?;
         let model_arg = (!model.model_id.is_empty() && model.model_id != "default")
             .then_some(model.model_id.as_str());
-        let (c, end) = loop {
-            let args = claude::turn_args(&claude::TurnArgs {
-                system: &built.system,
-                model: model_arg,
-                resume: resume.as_deref(),
-                bridge_url: Some(&bridge.url()),
-                env_zero: &meta.env_denylist,
-                no_shell: !agent.exec_enabled,
-            });
-            let proc = CliProcess {
-                exe: exe.clone(),
-                args,
-                cwd: work.clone(),
-                policy: policy.clone(),
-                stdin_lines: vec![claude::user_line(&sent.text)],
-            };
-            let mut c = Collect::default();
-            let end = run_lines(proc, claude::parse_line, &cancel, |ev| {
-                self.on_cli_event(&mut c, ev, sent, topic);
-            })
-            .await
-            .map_err(|e| {
-                tracing::warn!(error = %e, "cli spawn failed");
-                ApiError::new("cli_failed")
-            })?;
-            self.flush_cli(&mut c, sent, topic);
-            // A session the CLI no longer has: start a new one, once.
-            let lost = resume.is_some()
-                && c.session.is_none()
-                && !matches!(end, RunEnd::Cancelled | RunEnd::TurnEnded);
-            if !lost {
-                break (c, end);
+        let turn = CliTurn {
+            exe,
+            work,
+            policy,
+            system: built.system,
+            model: model_arg.map(str::to_owned),
+            bridge_url: bridge.url(),
+            exec: agent.exec_enabled,
+            env_zero: meta.env_denylist.clone(),
+        };
+        let (c, end) = match p.vendor {
+            Vendor::ClaudeCode => {
+                self.claude_turn(&turn, resume, sent, topic, &cancel)
+                    .await?
             }
-            tracing::info!("cli session lost; starting a new one");
-            resume = None;
+            _ => {
+                self.codex_turn(&turn, &host, resume, sent, topic, &cancel)
+                    .await?
+            }
         };
         if let Some(s) = &c.session {
             let (tid, s) = (sent.thread_id.clone(), s.clone());
@@ -427,6 +438,255 @@ impl Core {
             tainted: true,
             duration: start.elapsed(),
         })
+    }
+
+    /// The app's `CODEX_HOME` for this provider (Q10): Codex keeps its login
+    /// and its state there; the core never opens it, and the instance data
+    /// folder is on the deny list of the app's tools (§8.3, rule 1).
+    pub(crate) fn codex_home(&self, provider_id: &str) -> Result<PathBuf, ApiError> {
+        let dir = self.data_dir.join("cli").join("codex").join(provider_id);
+        crate::agents::private_dir(&dir).map_err(|_| ApiError::new("internal"))?;
+        Ok(dir)
+    }
+
+    async fn claude_turn(
+        &self,
+        t: &CliTurn,
+        mut resume: Option<String>,
+        sent: &Sent,
+        topic: &str,
+        cancel: &CancellationToken,
+    ) -> Result<(Collect, RunEnd), ApiError> {
+        loop {
+            let args = claude::turn_args(&claude::TurnArgs {
+                system: &t.system,
+                model: t.model.as_deref(),
+                resume: resume.as_deref(),
+                bridge_url: Some(&t.bridge_url),
+                env_zero: &t.env_zero,
+                no_shell: !t.exec,
+            });
+            let proc = CliProcess {
+                exe: t.exe.clone(),
+                args,
+                cwd: t.work.clone(),
+                policy: t.policy.clone(),
+                stdin_lines: vec![claude::user_line(&sent.text)],
+            };
+            let mut c = Collect::default();
+            let end = run_lines(proc, claude::parse_line, cancel, |ev| {
+                self.on_cli_event(&mut c, ev, sent, topic);
+            })
+            .await
+            .map_err(|e| {
+                tracing::warn!(error = %e, "cli spawn failed");
+                ApiError::new("cli_failed")
+            })?;
+            self.flush_cli(&mut c, sent, topic);
+            // A session the CLI no longer has: start a new one, once.
+            let lost = resume.is_some()
+                && c.session.is_none()
+                && !matches!(end, RunEnd::Cancelled | RunEnd::TurnEnded);
+            if !lost {
+                return Ok((c, end));
+            }
+            tracing::info!("cli session lost; starting a new one");
+            resume = None;
+        }
+    }
+
+    /// `codex app-server`: initialize, start or resume the thread with the
+    /// bridge as its MCP server, run one turn, and answer its approval
+    /// requests through the policy (decide only).
+    async fn codex_turn(
+        &self,
+        t: &CliTurn,
+        host: &Arc<CoreToolHost>,
+        resume: Option<String>,
+        sent: &Sent,
+        topic: &str,
+        cancel: &CancellationToken,
+    ) -> Result<(Collect, RunEnd), ApiError> {
+        let proc = CliProcess {
+            exe: t.exe.clone(),
+            args: vec!["app-server".into()],
+            cwd: t.work.clone(),
+            policy: t.policy.clone(),
+            stdin_lines: vec![],
+        };
+        let mut rpc = Rpc::spawn(&proc).map_err(|e| {
+            tracing::warn!(error = %e, "cli spawn failed");
+            ApiError::new("cli_failed")
+        })?;
+        let mut c = Collect {
+            sum_usage: true,
+            ..Collect::default()
+        };
+        let end = self
+            .codex_exchange(&mut rpc, t, host, resume, sent, topic, cancel, &mut c)
+            .await;
+        self.flush_cli(&mut c, sent, topic);
+        rpc.close().await;
+        Ok((c, end))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn codex_exchange(
+        &self,
+        rpc: &mut Rpc,
+        t: &CliTurn,
+        host: &Arc<CoreToolHost>,
+        resume: Option<String>,
+        sent: &Sent,
+        topic: &str,
+        cancel: &CancellationToken,
+        c: &mut Collect,
+    ) -> RunEnd {
+        let closed = |e: Closed| match e {
+            Closed::Stalled => RunEnd::Stalled,
+            Closed::Exited { stderr } => RunEnd::Exited { code: None, stderr },
+        };
+        let hello =
+            json!({"clientInfo": {"name": "optimuslyss", "version": env!("CARGO_PKG_VERSION")}});
+        if let Err(e) = rpc.call("initialize", hello, STALL, |_| {}).await {
+            return closed(e);
+        }
+        if rpc.notify("initialized", json!({})).await.is_err() {
+            return RunEnd::Exited {
+                code: None,
+                stderr: String::new(),
+            };
+        }
+        let level = oly_sandbox::isolation_status().level;
+        let level = match level {
+            oly_domain::policy::IsolationLevel::Full => oly_sandbox::Level::Full,
+            oly_domain::policy::IsolationLevel::Partial => oly_sandbox::Level::Partial,
+            _ => oly_sandbox::Level::Unavailable,
+        };
+        let mut params = codex::thread_start_params(&t.work.to_string_lossy(), level);
+        // Every command asks; the owner's policy decides (EST-04).
+        params["approvalPolicy"] = json!("untrusted");
+        params["developerInstructions"] = json!(t.system);
+        if let Some(m) = &t.model {
+            params["model"] = json!(m);
+        }
+        params["config"] = json!({"mcp_servers": {oly_agents::bridge::SERVER_NAME: {
+            "url": t.bridge_url, "bearer_token_env_var": claude::BRIDGE_TOKEN_ENV}}});
+        let thread = match resume {
+            Some(id) => {
+                let r = rpc
+                    .call("thread/resume", json!({"threadId": id}), STALL, |_| {})
+                    .await;
+                match r {
+                    Ok(Ok(_)) => Some(id),
+                    // A thread Codex no longer has: start a new one.
+                    Ok(Err(_)) => None,
+                    Err(e) => return closed(e),
+                }
+            }
+            None => None,
+        };
+        let thread = match thread {
+            Some(id) => id,
+            None => match rpc.call("thread/start", params, STALL, |_| {}).await {
+                Ok(Ok(v)) => match v.pointer("/thread/id").and_then(Value::as_str) {
+                    Some(id) => id.to_owned(),
+                    None => {
+                        return RunEnd::Exited {
+                            code: None,
+                            stderr: "thread/start without an id".into(),
+                        };
+                    }
+                },
+                Ok(Err(e)) => {
+                    c.error = Some(self.redactor.redact(&e.to_string()));
+                    c.end = Some(StopKind::Error);
+                    return RunEnd::TurnEnded;
+                }
+                Err(e) => return closed(e),
+            },
+        };
+        c.session = Some(thread.clone());
+        let input = json!({"threadId": thread, "input": [{"type": "text", "text": sent.text}]});
+        if rpc.send("turn/start", input).await.is_err() {
+            return RunEnd::Exited {
+                code: None,
+                stderr: String::new(),
+            };
+        }
+        loop {
+            let msg = tokio::select! {
+                biased;
+                _ = cancel.cancelled() => {
+                    let _ = rpc.send("turn/interrupt", json!({"threadId": thread})).await;
+                    return RunEnd::Cancelled;
+                }
+                m = rpc.next(STALL) => m,
+            };
+            match msg {
+                Err(e) => return closed(e),
+                Ok(Incoming::Notification { line }) => {
+                    let mut ended = false;
+                    if let Ok(events) = codex::parse_line(&line) {
+                        for ev in events {
+                            ended |= matches!(ev, AgentEvent::TurnEnd { .. });
+                            if !matches!(ev, AgentEvent::SessionStarted { .. }) {
+                                self.on_cli_event(c, ev, sent, topic);
+                            }
+                        }
+                    }
+                    if ended {
+                        return RunEnd::TurnEnded;
+                    }
+                }
+                Ok(Incoming::Response { result: Err(e), .. }) => {
+                    c.error = Some(self.redactor.redact(&e.to_string()));
+                    c.end = Some(StopKind::Error);
+                    return RunEnd::TurnEnded;
+                }
+                Ok(Incoming::Response { .. }) => {}
+                Ok(Incoming::Request { id, method, params }) => {
+                    let decision = self.codex_approval(host, &method, &params, cancel).await;
+                    if rpc.reply(id, json!({"decision": decision})).await.is_err() {
+                        return RunEnd::Exited {
+                            code: None,
+                            stderr: String::new(),
+                        };
+                    }
+                }
+            }
+        }
+    }
+
+    /// An approval request of Codex through the policy (decide only):
+    /// `accept` or `decline`. Only commands are understood; file changes
+    /// and wider permissions are declined (the sandbox already bounds them).
+    async fn codex_approval(
+        &self,
+        host: &Arc<CoreToolHost>,
+        method: &str,
+        params: &Value,
+        cancel: &CancellationToken,
+    ) -> &'static str {
+        if method != "item/commandExecution/requestApproval" {
+            return "decline";
+        }
+        let id = params["itemId"].as_str().unwrap_or("codex").to_owned();
+        let command = params["command"].as_str().unwrap_or_default();
+        let mut input = json!({"argv": ["sh", "-c", command], "network": true});
+        if let Some(r) = params["reason"].as_str() {
+            input["reason"] = json!(r);
+        }
+        let call = ToolCall {
+            id,
+            name: "shell_run".into(),
+            input: Ok(input),
+            state: None,
+        };
+        let out = host
+            .permit(&call, TurnFlags { tainted: true }, cancel)
+            .await;
+        if out.is_error { "decline" } else { "accept" }
     }
 
     fn on_cli_event(&self, c: &mut Collect, ev: AgentEvent, sent: &Sent, topic: &str) {
@@ -484,12 +744,22 @@ impl Core {
                 self.push_delta(c, StreamKind::Tool, String::new(), Some(step), sent, topic);
             }
             AgentEvent::Usage(u) => {
-                c.usage = Some(TokenUsage {
+                let now = TokenUsage {
                     input: u32_of(u.input_tokens),
                     output: u32_of(u.output_tokens),
                     cache_read: u32_of(u.cache_read_tokens),
                     cache_write: u32_of(u.cache_write_tokens),
                     reasoning: 0,
+                };
+                c.usage = Some(match (c.sum_usage, c.usage.take()) {
+                    (true, Some(was)) => TokenUsage {
+                        input: was.input.saturating_add(now.input),
+                        output: was.output.saturating_add(now.output),
+                        cache_read: was.cache_read.saturating_add(now.cache_read),
+                        cache_write: was.cache_write.saturating_add(now.cache_write),
+                        reasoning: 0,
+                    },
+                    _ => now,
                 });
             }
             AgentEvent::TurnEnd { reason, .. } => c.end = Some(reason.kind),

@@ -681,6 +681,11 @@ export class MockTransport implements Transport {
         }
         return this.#verifyCli(provider, terms_read_at);
       }
+      case "provider.cli_login_start": {
+        const provider = this.#provider((params as { provider_id: string }).provider_id);
+        if (provider.vendor !== "codex") throw err("cli_login_not_allowed", {}, false);
+        return { verification_url: "https://example.com/device", user_code: "ABCD-1234" };
+      }
       case "provider.cli_verify": {
         const provider = this.#provider((params as { provider_id: string }).provider_id);
         return this.#verifyCli(provider, provider.cli?.terms_read_at ?? null);

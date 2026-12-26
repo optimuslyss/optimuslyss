@@ -362,3 +362,29 @@ pub async fn provider_cli_verify(
         .await
         .map(provider)
 }
+
+/// A device-code login the owner finishes in the browser (Codex only).
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct CliLoginStarted {
+    /// Opened through `app.open_external`, with the core's confirmation.
+    pub verification_url: String,
+    pub user_code: String,
+}
+
+/// `provider.cli_login_start`: Codex only, by device code on the app's own
+/// CODEX_HOME (Q10). The app never starts the Claude login
+/// (`cli_login_not_allowed`). When the owner finishes, `provider.status`
+/// says so.
+pub async fn provider_cli_login_start(
+    ctx: &CallContext,
+    params: ProviderRef,
+) -> Result<CliLoginStarted, ApiError> {
+    let l = ctx
+        .core
+        .provider_cli_login_start(&params.provider_id)
+        .await?;
+    Ok(CliLoginStarted {
+        verification_url: l.verification_url,
+        user_code: l.user_code,
+    })
+}

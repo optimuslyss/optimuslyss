@@ -267,6 +267,7 @@ catalog! {
         "provider.detect_clis" => provider_detect_clis(Empty) -> CliDetectionList;
         "provider.cli_connect" => provider_cli_connect(CliConnectParams) -> Provider;
         "provider.cli_verify" => provider_cli_verify(ProviderRef) -> Provider;
+        "provider.cli_login_start" => provider_cli_login_start(ProviderRef) -> CliLoginStarted;
     }
     streams {
         "app.subscribe" => app_subscribe(SubscribeParams) -> Subscription;
