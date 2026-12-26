@@ -50,7 +50,7 @@ describe("agents: list, create, archive (design 5.1–5.3)", () => {
     await user.click(within(dialog).getByRole("button", { name: "Criar" }));
     await waitFor(() => expect(location.hash).toMatch(/#\/agents\/agt_\d+\/instructions$/));
     const created = mock.calls.find((c) => c.method === "agent.create")?.params as { name: string; icon: { id: string }; role: string };
-    expect(created).toMatchObject({ name: "revisora", role: "Programador", icon: { kind: "preset", id: "developer", color: "#3d8b37" } });
+    expect(created).toMatchObject({ name: "revisora", role: "Programador", icon: { kind: "preset", id: "developer", color: "#43b649" } });
     await waitFor(() => expect(screen.getByText("Agente revisora criado.")).toBeTruthy());
   });
 

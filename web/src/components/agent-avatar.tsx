@@ -3,6 +3,7 @@ import type { Agent, AgentIcon } from "../api/bindings";
 import { useCore, type Api } from "../core/core";
 import { PRESETS } from "../lib/avatars";
 import { cn } from "../lib/utils";
+import { BotEyes, type Mood } from "./bot-eyes";
 
 export type AvatarSize = 20 | 24 | 32 | 40 | 64;
 
@@ -48,10 +49,11 @@ function useIconImage(agentId: string | undefined, icon: AgentIcon) {
  */
 export function AgentAvatar({
   agent,
-  icon = agent?.icon ?? { kind: "preset", id: "generalist", color: "#0f8a8a" },
+  icon = agent?.icon ?? { kind: "preset", id: "generalist", color: "#14b8a6" },
   name = agent?.name ?? "",
   size,
   labelled,
+  mood,
   className,
 }: {
   agent?: Pick<Agent, "id" | "name" | "icon" | "archived_at">;
@@ -59,6 +61,8 @@ export function AgentAvatar({
   name?: string;
   size: AvatarSize;
   labelled?: boolean;
+  /** Shown by the eyes of a built-in avatar. */
+  mood?: Mood;
   className?: string;
 }) {
   const [failed, setFailed] = useState<string>();
@@ -100,6 +104,12 @@ export function AgentAvatar({
         onError={() => setFailed(src)}
         className={cn("relative block size-full", icon.kind === "preset" && "mix-blend-multiply")}
       />
+      {icon.kind === "preset" && (
+        <>
+          <span aria-hidden className="avatar-shine absolute inset-0" style={{ "--avatar-url": `url("${src}")` } as CSSProperties} />
+          <BotEyes id={icon.id} mood={agent?.archived_at ? "asleep" : mood} small={size <= 24} />
+        </>
+      )}
     </span>
   );
 }

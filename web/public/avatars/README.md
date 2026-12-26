@@ -1,6 +1,6 @@
 # Avatares dos agentes
 
-16 sólidos do conjunto inicial (EST-01, `docs/design/m3-interface-projetos-e-bots.md` §4.3): 8 simétricos e 8 assimétricos, foscos, sem rosto nem objetos. WebP 256 × 256, sem metadados.
+16 sólidos do conjunto inicial (EST-01, `docs/design/m3-interface-projetos-e-bots.md` §4.3): 8 simétricos e 8 assimétricos. Aqui ficam só os corpos: os olhos são desenhados pela interface (`web/src/components/bot-eyes.tsx`), para continuarem brancos com qualquer cor e se mexerem. WebP 256 × 256, sem metadados.
 
 Todos em **branco, com fundo transparente**. A interface multiplica a imagem pela cor que o usuário escolhe, o que preserva a luz e a sombra.
 

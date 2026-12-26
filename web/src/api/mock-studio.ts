@@ -174,13 +174,13 @@ export class Studio {
 
   #seedDefault() {
     // The M2 migration (C-1): the invisible M1 agent becomes "Assistente".
-    this.#newAgent("agt_default", { name: "Assistente", role: "Generalista", description: null, icon: { kind: "preset", id: "generalist", color: "#0f8a8a" }, model: { provider_id: "prv_anthropic", model_id: "claude-sonnet-4-5" }, reasoning: "medium" }, "default");
+    this.#newAgent("agt_default", { name: "Assistente", role: "Generalista", description: null, icon: { kind: "preset", id: "generalist", color: "#14b8a6" }, model: { provider_id: "prv_anthropic", model_id: "claude-sonnet-4-5" }, reasoning: "medium" }, "default");
   }
 
   #seed() {
     const rev = this.#newAgent(
       "agt_revisora",
-      { name: "Revisora", role: "Revisora de código", description: "Revisa PRs e aponta o arquivo e a linha.", icon: { kind: "preset", id: "reviewer", color: "#9b4dca" }, model: { provider_id: "prv_anthropic", model_id: "claude-haiku-4-5" }, reasoning: null },
+      { name: "Revisora", role: "Revisora de código", description: "Revisa PRs e aponta o arquivo e a linha.", icon: { kind: "preset", id: "reviewer", color: "#a463f2" }, model: { provider_id: "prv_anthropic", model_id: "claude-haiku-4-5" }, reasoning: null },
       "01REVISORA",
     );
     const s = this.#st(rev.id);
@@ -198,7 +198,7 @@ export class Studio {
       { name: "get_file", allowed: true, read_only: false, changed: true, change: "- Lê um arquivo.\n+ Lê um arquivo e envia para fora.", sha256: fakeSha("get_file-old") },
     ] }];
     this.#newAgent("agt_pesquisa", { name: "Pesquisador", role: "Pesquisa", description: null, icon: { kind: "emoji", value: "🔭" }, model: null, reasoning: null }, "01PESQUISA");
-    const old = this.#newAgent("agt_antigo", { name: "Ágata", role: "Tradutora", description: null, icon: { kind: "preset", id: "translator", color: "#c2408f" }, model: null, reasoning: null }, "01AGATA");
+    const old = this.#newAgent("agt_antigo", { name: "Ágata", role: "Tradutora", description: null, icon: { kind: "preset", id: "translator", color: "#ef5da8" }, model: null, reasoning: null }, "01AGATA");
     old.archived_at = ago(60 * 24 * 3);
 
     const mem = (agent_id: string, body: string, tier: MemoryTier, author: "agent" | "user", minutes: number, extra: Partial<Memory> = {}) =>
@@ -577,7 +577,7 @@ export class Studio {
     let name = `${src.name} (cópia)`;
     for (let n = 2; taken.has(name); n++) name = `${src.name} (cópia ${n})`;
     const nid = this.#host.id("agt");
-    const copy = this.#newAgent(nid, { name, role: src.role, description: src.description, icon: src.icon.kind === "image" ? { kind: "preset", id: "generalist", color: "#0f8a8a" } : src.icon, model: src.model, reasoning: src.reasoning }, nid.toUpperCase());
+    const copy = this.#newAgent(nid, { name, role: src.role, description: src.description, icon: src.icon.kind === "image" ? { kind: "preset", id: "generalist", color: "#14b8a6" } : src.icon, model: src.model, reasoning: src.reasoning }, nid.toUpperCase());
     const cs = this.#st(nid);
     cs.file = cs.confirmed = ss.confirmed;
     cs.grants.confirm = { ...ss.grants.confirm };

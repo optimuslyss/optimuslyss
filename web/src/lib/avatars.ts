@@ -7,22 +7,22 @@ import type { AgentIcon } from "../api/bindings";
  * of a new agent (plan §3.5); the user may pick any `#rrggbb`.
  */
 export const PRESETS = [
-  { id: "generalist", pt: "Esfera", en: "Sphere", color: "#0f8a8a" },
-  { id: "architect", pt: "Octaedro", en: "Octahedron", color: "#3b6fd4" },
-  { id: "developer", pt: "Cubo", en: "Cube", color: "#3d8b37" },
-  { id: "reviewer", pt: "Cilindro", en: "Cylinder", color: "#9b4dca" },
-  { id: "researcher", pt: "Esfera cortada", en: "Split sphere", color: "#6b7a8c" },
-  { id: "writer", pt: "Gota", en: "Drop", color: "#c2408f" },
-  { id: "designer", pt: "Onda", en: "Wave", color: "#d64545" },
-  { id: "analyst", pt: "Prisma hexagonal", en: "Hexagonal prism", color: "#a0643c" },
-  { id: "tester", pt: "Cápsula", en: "Capsule", color: "#3d8b37" },
-  { id: "coordinator", pt: "Toro", en: "Torus", color: "#0f8a8a" },
-  { id: "translator", pt: "Esferas fundidas", en: "Melted spheres", color: "#c2408f" },
-  { id: "support", pt: "Seixo", en: "Pebble", color: "#d64545" },
-  { id: "security", pt: "Icosaedro", en: "Icosahedron", color: "#9b4dca" },
-  { id: "ops", pt: "Prisma torcido", en: "Twisted prism", color: "#3b6fd4" },
-  { id: "teacher", pt: "Discos", en: "Discs", color: "#6b7a8c" },
-  { id: "assistant", pt: "Arco e esfera", en: "Arch and sphere", color: "#0f8a8a" },
+  { id: "generalist", pt: "Esfera", en: "Sphere", color: "#14b8a6" },
+  { id: "architect", pt: "Octaedro", en: "Octahedron", color: "#4c7dff" },
+  { id: "developer", pt: "Cubo", en: "Cube", color: "#43b649" },
+  { id: "reviewer", pt: "Cilindro", en: "Cylinder", color: "#a463f2" },
+  { id: "researcher", pt: "Esfera cortada", en: "Split sphere", color: "#38a3d8" },
+  { id: "writer", pt: "Gota", en: "Drop", color: "#ef5da8" },
+  { id: "designer", pt: "Onda", en: "Wave", color: "#ff6b57" },
+  { id: "analyst", pt: "Prisma hexagonal", en: "Hexagonal prism", color: "#f59e2c" },
+  { id: "tester", pt: "Cápsula", en: "Capsule", color: "#43b649" },
+  { id: "coordinator", pt: "Toro", en: "Torus", color: "#14b8a6" },
+  { id: "translator", pt: "Esferas fundidas", en: "Melted spheres", color: "#ef5da8" },
+  { id: "support", pt: "Seixo", en: "Pebble", color: "#ff6b57" },
+  { id: "security", pt: "Icosaedro", en: "Icosahedron", color: "#a463f2" },
+  { id: "ops", pt: "Prisma torcido", en: "Twisted prism", color: "#4c7dff" },
+  { id: "teacher", pt: "Discos", en: "Discs", color: "#38a3d8" },
+  { id: "assistant", pt: "Arco e esfera", en: "Arch and sphere", color: "#14b8a6" },
 ] as const;
 
 export type PresetId = (typeof PRESETS)[number]["id"];

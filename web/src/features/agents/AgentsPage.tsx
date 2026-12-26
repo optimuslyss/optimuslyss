@@ -93,7 +93,7 @@ function AgentList({ active, onNew }: { active?: string; onNew: () => void }) {
         tabIndex={a.id === tabbable || (a.archived_at && a.id === active) ? 0 : -1}
         className={cn("flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-background", a.id === active && "bg-accent-soft hover:bg-accent-soft", a.archived_at && "text-muted")}
       >
-        <AgentAvatar agent={a} size={32} />
+        <AgentAvatar agent={a} size={32} mood={a.pending_approvals > 0 ? "waiting" : "idle"} />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate font-medium">
             {a.name}

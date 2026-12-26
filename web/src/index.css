@@ -370,14 +370,62 @@ body {
 
 /* Agent avatar (M2 design 5.4.1, plan §3.5): the colour layer takes the figure's shape; the
    white image is multiplied over it (`mix-blend-multiply` on the <img>), inside `isolation: isolate`. */
-.avatar-paint {
-  background-color: var(--avatar-color);
+.avatar-paint,
+.avatar-shine {
   -webkit-mask-image: var(--avatar-url);
   mask-image: var(--avatar-url);
   -webkit-mask-size: 100% 100%;
   mask-size: 100% 100%;
   -webkit-mask-repeat: no-repeat;
   mask-repeat: no-repeat;
+}
+.avatar-paint {
+  background-color: var(--avatar-color);
+}
+/* The light the multiply cannot give: a soft gloss on the lit side (design M3 4.3). */
+.avatar-shine {
+  background: radial-gradient(circle at 30% 18%, rgb(255 255 255 / 0.55), rgb(255 255 255 / 0.12) 38%, transparent 62%);
+  mix-blend-mode: soft-light;
+}
+
+/* Bot eyes (design M3 4.3): `bot-eyes.tsx` toggles the class and the two offsets; the rest is state. */
+.bot-lid {
+  transition: transform 90ms ease-out;
+}
+.bot-pupil {
+  transform: translate(var(--look-x, 0), var(--look-y, 0));
+  transition: transform 220ms var(--ease-out);
+}
+.bot-eyes[data-mood="waiting"] .bot-lid {
+  transform: scale(1.14);
+}
+.bot-eyes.is-blinking .bot-lid,
+.bot-eyes[data-mood="asleep"] .bot-lid {
+  transform: scaleY(0.08);
+}
+@keyframes oly-eyes-work {
+  0%,
+  100% {
+    transform: translate(-3px, 1.5px);
+  }
+  50% {
+    transform: translate(3px, 1.5px);
+  }
+}
+.bot-eyes[data-mood="working"] .bot-lid {
+  transform: scaleY(0.8);
+}
+.bot-eyes[data-mood="working"] .bot-pupil {
+  animation: oly-eyes-work 1.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .bot-lid,
+  .bot-pupil {
+    transition: none;
+  }
+  .bot-eyes[data-mood="working"] .bot-pupil {
+    animation: none;
+  }
 }
 
 /* Approval card (M2 §10): arrives with a lift; with reduced motion, opacity only. */

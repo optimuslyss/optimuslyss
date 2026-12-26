@@ -106,9 +106,24 @@ Contraste medido (WCAG): menor par de texto entre 5,47 e 5,84 nos cinco temas (m
 - **Compositor:** cartão único com raio de 14 px, controles embaixo e enviar como botão redondo.
 - Continuam: fontes do sistema, tempos de movimento e `prefers-reduced-motion` do M1, no máximo um botão primário por tela.
 
-### 4.3 Bots: 16 sólidos
+### 4.3 Bots: 16 sólidos com olhos
 
-Sem rosto, braços nem objetos. Material fosco, tipo argila, quinas bem arredondadas, uma luz suave do alto à esquerda, vista de três quartos, fundo transparente.
+> Ajuste do Jean em 2026-12-26, ao ver a primeira versão sem rosto: os bots precisam de olhos e de algo que chame atenção, como os bots atuais (Grok Bot, Dots da OpenAI).
+
+Corpo: sólido com quinas bem arredondadas, um brilho suave do alto à esquerda, vista de três quartos, fundo transparente. Sem braços, boca nem objetos.
+
+**Olhos:** grandes, redondos, de desenho animado, com pupila escura e ponto de luz. Cada forma tem os seus: alguns com pálpebra baixa, outros com um olho maior, e o prisma torcido tem um só. São uma camada da interface por cima do corpo, por isso ficam brancos com qualquer cor e se mexem:
+
+| Estado | Olhos |
+|---|---|
+| parado | piscam e olham em volta de vez em quando |
+| trabalhando | semicerrados, indo de um lado ao outro |
+| espera você | arregalados |
+| arquivado | fechados |
+
+O estado sempre aparece também em texto ou ícone. Entre um movimento e outro nada roda: um único temporizador serve todos os bots da tela, e ele não age com a janela escondida nem com `prefers-reduced-motion`.
+
+Evitar: dois olhos em forma de pílula clara num círculo escuro. É o ícone do Grok Bot, alvo de um processo aberto em 2026-11-26. O OpenBot não foi consultado (sala limpa).
 
 | Simétricos | id | | Assimétricos | id |
 |---|---|---|---|---|
