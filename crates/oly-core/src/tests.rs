@@ -1578,6 +1578,7 @@ async fn compaction_summarises_the_oldest_part_and_keeps_the_rest() {
         .settings_update(crate::app::AppSettings {
             utility_model: Some(m.clone()),
             audit_retention_days: 180,
+            cli_slots: 2,
         })
         .await
         .unwrap();

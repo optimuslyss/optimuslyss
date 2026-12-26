@@ -242,3 +242,15 @@ describe("agent CLIs (HUB-03)", () => {
     expect(screen.getByRole("button", { name: "Já entrei, verificar" })).toBeTruthy();
   });
 });
+
+describe("subscription slots (HUB-06)", () => {
+  it("the limit per subscription is saved from Settings, from 1 to 8", async () => {
+    const { user, mock } = renderApp({ scenario: "empty", route: "/settings" });
+    await ready();
+    const select = (await screen.findByLabelText("Agentes ao mesmo tempo por assinatura")) as HTMLSelectElement;
+    expect(select.value).toBe("2");
+    expect([...select.options].map((o) => o.value)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8"]);
+    await user.selectOptions(select, "3");
+    await waitFor(async () => expect((await mock.call<{ cli_slots: number }>("settings.get", "", {})).cli_slots).toBe(3));
+  });
+});

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, FoldVertical } from "lucide-react";
 import type { ApiError, Message, ModelRef, ReasoningEffort, ThreadContext } from "../../api/bindings";
-import { asApiError, findModel, isUsable, useCore, useCoreEvent, usableModels } from "../../core/core";
+import { asApiError, findModel, isActive, isUsable, useCore, useCoreEvent, usableModels } from "../../core/core";
 import { errorText, useT } from "../../i18n";
 import { setPrefs, usePrefs } from "../../lib/prefs";
 import { navigate } from "../../lib/router";
@@ -22,7 +22,7 @@ import { getLastAgent, getLastModel, nextView, setLastAgent, setLastModel } from
 import { ThreadList } from "./ThreadList";
 
 const same = (a?: ModelRef | null, b?: ModelRef | null) => !!a && !!b && a.provider_id === b.provider_id && a.model_id === b.model_id;
-const running = (m: Message) => m.turn?.status === "running" || m.turn?.status === "queued" || m.turn?.status === "waiting_approval";
+const running = (m: Message) => isActive(m.turn?.status);
 /** Window use per thread, from `thread.context` after each turn (design 5.6.1); kept across remounts. */
 const contexts = new Map<string, ThreadContext>();
 
@@ -150,7 +150,7 @@ function Conversation({ id }: { id?: string }) {
       if (ctx.compacted_message_id) announce(t("a11y.chat.compacted"));
       return;
     }
-    if (d.kind !== "task_updated" || d.thread_id !== id || d.status === "running" || d.status === "queued" || d.status === "waiting_approval") return;
+    if (d.kind !== "task_updated" || d.thread_id !== id || isActive(d.status)) return;
     void load().then((messages) => {
       if (!messages) return;
       if (d.status === "done") announce(t("a11y.chat.done"));

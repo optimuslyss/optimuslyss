@@ -48,6 +48,16 @@ export function SettingsPage() {
     }
   }
 
+  async function slots(n: number) {
+    if (!instance) return;
+    try {
+      setInstance(await core.api.settingsUpdate({ ...instance, cli_slots: n }));
+      announce(t("settings.saved"));
+    } catch (e) {
+      setInstanceError(asApiError(e));
+    }
+  }
+
   return (
     <div className="flex min-w-0 flex-1 flex-col">
       <ContentHeader>
@@ -88,7 +98,7 @@ export function SettingsPage() {
             {instanceError && <Banner tone="danger">{errorText(t, instanceError)}</Banner>}
             {instance && (
               <div className="flex flex-wrap items-center gap-2">
-                <ModelPicker value={instance.utility_model} onChange={(m) => void utility(m)} open={pickerOpen} onOpenChange={setPickerOpen} side="bottom" />
+                <ModelPicker value={instance.utility_model} onChange={(m) => void utility(m)} open={pickerOpen} onOpenChange={setPickerOpen} side="bottom" noCli />
                 {instance.utility_model && (
                   <Button size="sm" variant="ghost" onClick={() => void utility(null)}>
                     {t("settings.utility.clear")}
@@ -97,6 +107,22 @@ export function SettingsPage() {
               </div>
             )}
           </section>
+
+          {instance && (
+            <section className="flex flex-col items-start gap-2">
+              <h2 className="text-lg font-semibold">
+                <label htmlFor="cli-slots">{t("settings.cliSlots.label")}</label>
+              </h2>
+              <p id="cli-slots-hint" className="text-sm text-muted">{t("settings.cliSlots.hint")}</p>
+              <select id="cli-slots" aria-describedby="cli-slots-hint" className={`${inputClass} w-24`} value={instance.cli_slots} onChange={(e) => void slots(Number(e.target.value))}>
+                {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </section>
+          )}
 
           <section className="flex flex-col items-start gap-2">
             <h2 className="text-lg font-semibold">{t("settings.audit.title")}</h2>

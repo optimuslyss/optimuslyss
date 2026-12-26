@@ -687,7 +687,11 @@ export type EventData =
 /**  Topic `thread.context`: window use after each turn, and compactions (C-10). */
 {
 	kind: "thread_context",
-} & ThreadContext;
+} & ThreadContext | 
+/**  M3: agents running on a subscription and waiting for a slot (HUB-06). */
+{
+	kind: "slot_usage",
+} & SlotUsage;
 
 /**  "Pode rodar comandos no terminal" and "Rodar sem perguntar" (design 5.7.2). */
 export type ExecGrant = {
@@ -1316,6 +1320,19 @@ export type Settings = {
 	utility_model: ModelRef | null,
 	/**  30 to 365 days; default 180 (SRS §5). */
 	audit_retention_days: number,
+	/**  Agents running at once on one subscription, 1 to 8; default 2 (HUB-06). */
+	cli_slots: number,
+};
+
+/**
+ *  `slot.usage`: how many agents run on one subscription, its limit, and how
+ *  many wait (SRS §8.3, HUB-06).
+ */
+export type SlotUsage = {
+	vendor: Vendor,
+	running: number,
+	limit: number,
+	queued: number,
 };
 
 export type StreamBatch = {
@@ -1362,7 +1379,11 @@ export type TaskRef = {
 /**  Task status (SRS §5 `tasks.status`, M1 subset). */
 export type TaskStatus = "queued" | "running" | 
 /**  A tool call waits for `approval.decide` (M2). */
-"waiting_approval" | "done" | "failed" | "cancelled";
+"waiting_approval" | 
+/**  All the slots of its subscription are taken: it waits its turn (M3, §8.3). */
+"waiting_slot" | 
+/**  The subscription's quota ran out: it waits for the reset (M3, §8.3 rule 4). */
+"waiting_quota" | "done" | "failed" | "cancelled";
 
 export type TaskUpdate = {
 	task_id: string,

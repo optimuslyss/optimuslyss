@@ -54,7 +54,7 @@ pub fn list_page(
                 (SELECT json_extract(m.body, '$.turn.model') FROM messages m
                  WHERE m.thread_id = t.id AND json_extract(m.body, '$.turn.model') IS NOT NULL
                  ORDER BY m.rowid DESC LIMIT 1),
-                EXISTS (SELECT 1 FROM tasks k WHERE k.thread_id = t.id AND k.status IN ('queued', 'running'))
+                EXISTS (SELECT 1 FROM tasks k WHERE k.thread_id = t.id AND k.status IN ('queued', 'running', 'waiting_slot', 'waiting_quota'))
          FROM threads t
          WHERE (t.updated_at, t.id) < (?1, ?2)
          ORDER BY t.updated_at DESC, t.id DESC

@@ -684,6 +684,9 @@ export const ptBR = {
   "errors.cli_stalled": "O CLI ficou 30 minutos sem responder e foi encerrado.",
   "errors.cli_not_supported_yet": "Este CLI ainda não conversa pelo app. Por enquanto só o Claude Code.",
   "errors.waiting_quota": "A cota da assinatura acabou. O app espera o horário de renovação e nunca troca de conta.",
+  "chat.msg.waitingSlot": "Na fila: a assinatura do {{vendor}} já está com {{limit}} agentes trabalhando. Começa assim que um terminar.",
+  "settings.cliSlots.label": "Agentes ao mesmo tempo por assinatura",
+  "settings.cliSlots.hint": "Vale para cada CLI com assinatura (Claude Code, Codex...). Acima disso, os pedidos esperam na fila.",
 } as const;
 
 export type MessageKey = keyof typeof ptBR;

@@ -121,7 +121,7 @@ export class Studio {
   tools = new Map<string, McpTool[]>();
   logs = new Map<string, McpLogLine[]>();
   audit: AuditEntry[] = [];
-  settings: Settings = { utility_model: null, audit_retention_days: 180 };
+  settings: Settings = { utility_model: null, audit_retention_days: 180, cli_slots: 2 };
   isolation: IsolationStatus;
   /** Test hooks. */
   revealed: string[] = [];
@@ -542,6 +542,7 @@ export class Studio {
       case "settings.update": {
         const p = params as Settings;
         if (p.audit_retention_days < 30 || p.audit_retention_days > 365) throw err("invalid_params", { field: "audit_retention_days" });
+        if (p.cli_slots < 1 || p.cli_slots > 8) throw err("invalid_params", { field: "cli_slots" });
         this.settings = { ...p };
         return this.settings;
       }

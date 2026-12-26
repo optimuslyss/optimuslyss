@@ -63,7 +63,7 @@ pub fn set_status(
     Ok(n == 1)
 }
 
-/// At startup no turn is alive: `queued` and `running` tasks become `failed`
+/// At startup no turn is alive: `queued`, `running` and waiting tasks become `failed`
 /// with `interrupted`. Returns how many.
 ///
 /// Call it right after [`crate::Store::open`] and **before** the core accepts any
@@ -73,7 +73,7 @@ pub fn fail_running_at_start(conn: &Connection) -> rusqlite::Result<usize> {
         concat!(
             "UPDATE tasks SET status = 'failed', error_code = 'interrupted', finished_at = ",
             now!(),
-            " WHERE status IN ('queued', 'running')"
+            " WHERE status IN ('queued', 'running', 'waiting_slot', 'waiting_quota')"
         ),
         [],
     )

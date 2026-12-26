@@ -12,11 +12,17 @@ const UTILITY_MODEL: &str = "utility_model";
 const AUDIT_RETENTION: &str = "audit_retention_days";
 pub const AUDIT_RETENTION_DEFAULT: u32 = 180;
 const RETENTION: std::ops::RangeInclusive<u32> = 30..=365;
+const CLI_SLOTS: &str = "cli_slots";
+/// Agents running at once on one subscription (HUB-06, SRS §8.3).
+pub const CLI_SLOTS_DEFAULT: u32 = 2;
+const SLOTS: std::ops::RangeInclusive<u32> = 1..=8;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppSettings {
     pub utility_model: Option<ModelRef>,
     pub audit_retention_days: u32,
+    /// Per subscription, 1 to 8 (M3).
+    pub cli_slots: u32,
 }
 
 fn invalid(field: &str) -> ApiError {
@@ -31,6 +37,7 @@ impl Core {
                     utility_model: settings::get::<Option<ModelRef>>(c, UTILITY_MODEL)?.flatten(),
                     audit_retention_days: settings::get(c, AUDIT_RETENTION)?
                         .unwrap_or(AUDIT_RETENTION_DEFAULT),
+                    cli_slots: settings::get(c, CLI_SLOTS)?.unwrap_or(CLI_SLOTS_DEFAULT),
                 })
             })
             .await
@@ -43,16 +50,25 @@ impl Core {
         if !RETENTION.contains(&s.audit_retention_days) {
             return Err(invalid("audit_retention_days"));
         }
+        if !SLOTS.contains(&s.cli_slots) {
+            return Err(invalid("cli_slots"));
+        }
         if let Some(m) = &s.utility_model {
-            self.provider(&m.provider_id)
+            let p = self
+                .provider(&m.provider_id)
                 .await
                 .map_err(|_| invalid("utility_model"))?;
+            // Never a CLI: no path may use one as a completion function (§8.1, rule 5).
+            if p.kind == oly_domain::ProviderKind::Cli {
+                return Err(invalid("utility_model"));
+            }
         }
         let saved = s.clone();
         self.store
             .write(move |tx| {
                 settings::set(tx, UTILITY_MODEL, &saved.utility_model)?;
-                settings::set(tx, AUDIT_RETENTION, &saved.audit_retention_days)
+                settings::set(tx, AUDIT_RETENTION, &saved.audit_retention_days)?;
+                settings::set(tx, CLI_SLOTS, &saved.cli_slots)
             })
             .await
             .map_err(store_err)?;
@@ -119,12 +135,14 @@ mod tests {
             s,
             AppSettings {
                 utility_model: None,
-                audit_retention_days: 180
+                audit_retention_days: 180,
+                cli_slots: 2,
             }
         );
         let bad = AppSettings {
             utility_model: None,
             audit_retention_days: 10,
+            cli_slots: 2,
         };
         assert!(c.settings_update(bad).await.is_err());
         let ghost = AppSettings {
@@ -133,11 +151,19 @@ mod tests {
                 model_id: "m".into(),
             }),
             audit_retention_days: 90,
+            cli_slots: 2,
         };
         assert!(c.settings_update(ghost).await.is_err());
+        let too_many = AppSettings {
+            utility_model: None,
+            audit_retention_days: 90,
+            cli_slots: 9,
+        };
+        assert!(c.settings_update(too_many).await.is_err());
         let ok = AppSettings {
             utility_model: None,
             audit_retention_days: 90,
+            cli_slots: 3,
         };
         c.settings_update(ok.clone()).await.unwrap();
         assert_eq!(c.settings_get().await.unwrap(), ok);
