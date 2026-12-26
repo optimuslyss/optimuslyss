@@ -7,7 +7,7 @@
 | Dono | Atlas (sessão única, sem subagentes; um revisor de segurança independente no fim) |
 | Base | `04-ROADMAP-MVP.md` (M3), `01-PRD.md` (HUB-03, HUB-06, PRJ-01 a PRJ-04), `02-SRS.md` (ADR-07, ADR-09, §5, §7.2, §7.3, §8.1 a §8.6, §10.1, §10.2), `docs/spikes/S-03-landlock.md`, `docs/spikes/S-04-contratos-cli.md`, `docs/arquitetura/m2-plano.md` (§4, §5, §6.5), `docs/seguranca/ameacas-m2.md` (A-18) |
 
-Mesma regra do M1 e do M2: o contrato vem antes do código. Um PR de contratos declara os comandos novos com corpo `not_implemented`, os eventos, os tipos, o esquema (`0004_m3`) e a seção nova do catálogo. Depois, as fatias entram uma por vez, cada uma no seu PR, porque o M3 roda em sessão única.
+O M3 roda em sessão única, então as fatias entram uma por vez, cada uma no seu PR. O PR de contratos separado do M1 e do M2 existia para várias fatias andarem em paralelo sem editar o arquivo uma da outra. Aqui ele só atrasaria. Por isso cada fatia traz o próprio contrato (comandos, eventos, tipos e `bindings.ts`), e a primeira traz o esquema inteiro (`0004_m3`) e a seção nova do catálogo. Os contratos seguem este documento (§2, §3, §10 e §11); uma mudança neles atualiza o plano no mesmo PR.
 
 Decisões do Jean que este plano aplica (SRS Q8 a Q11, 2026-12-16):
 
@@ -20,14 +20,14 @@ Decisões do Jean que este plano aplica (SRS Q8 a Q11, 2026-12-16):
 
 ```mermaid
 flowchart LR
-  C["(0) contratos"] --> A["(a) detecção,<br/>termos, integridade"]
+  A["(a) detecção, termos,<br/>integridade + 0004_m3"]
   A --> P["(p) ponte MCP<br/>em loopback"]
   A --> B["(b) runtime do<br/>Claude Code"]
   P --> B
   B --> G["(g) portão de políticas<br/>e semáforo"]
   G --> D["(d) Codex app-server"]
   G --> E["(e) ACP: OpenCode e agy"]
-  C --> J["(j) projetos"]
+  A --> J["(j) projetos"]
   G --> T["(t) equipes"]
   J --> T
   A --> U["(u) interface"]
@@ -40,8 +40,7 @@ flowchart LR
 
 | Fatia | Branch | Onde | Estimativa | Saída |
 |---|---|---|---|---|
-| (0) contratos | `feat/m3-contracts` | `oly-domain`, `oly-api`, `oly-catalog`, `oly-store` (migration), `bindings.ts` | 0,5 sem. | comandos `not_implemented`, eventos, `0004_m3` |
-| (a) detecção | `feat/cli-detect-m3` | `oly-agents::cli::detect`, `oly-core::clis`, catálogo | 1 sem. | `provider.detect_clis`, `cli_connect`, `cli_verify`, `terms`; `cli_runtimes` |
+| (a) detecção | `feat/cli-detect-m3` | `oly-store` (`0004_m3`), `oly-catalog` (`clis`), `oly-agents::cli::detect`, `oly-core::clis` | 1,5 sem. | esquema do M3; `provider.detect_clis`, `cli_connect`, `cli_verify`, `terms`; `cli_runtimes` |
 | (p) ponte MCP | `feat/mcp-bridge-m3` | `oly-agents::bridge` (servidor `rmcp` sobre `hyper`) | 1 sem. | ferramentas do app e o pedido de permissão para os CLIs (A-18) |
 | (b) Claude Code | `feat/cli-claude-m3` | `oly-agents::cli::run`, `oly-core::chat` (ramo CLI) | 1,5 sem. | conversa com o Claude por assinatura, sessão retomável, uso e cota |
 | (g) portão | `feat/policy-gate-m3` | `oly-core::gate`, `oly-policy` | 0,5 sem. | §8.5 na ordem; semáforo por assinatura; `waiting_slot` |
@@ -233,7 +232,7 @@ Cada recusa gera auditoria (`gate.denied`, com o código) e um `ApiError` com c�
 - **`project.request {project_id, text}`** cria a tarefa raiz para o coordenador da equipe do projeto (`trigger = ui`, `principal = owner`). Sem equipe, vai para o único agente ligado; com mais de um agente e sem equipe, recusa com `project_needs_team`.
 - **Controle por tarefa (PRJ-03):** `task.cancel` (já existe) cancela a árvore; `task.pause`/`task.resume` valem para tarefas `queued` ou `waiting_slot` (uma tarefa rodando não pausa no meio do turno: cancela); `task.reassign {task_id, agent_id}` vale para tarefas que ainda não começaram.
 
-## 10. Comandos e eventos novos (PR de contratos)
+## 10. Comandos e eventos novos
 
 | Domínio | Comandos |
 |---|---|
