@@ -441,9 +441,7 @@ export const studioPt = {
   "settings.audit.title": "Auditoria",
   "settings.audit.retention": "Guardar por",
   "settings.audit.days": "{{count}} dias",
-  "settings.audit.open": "Abrir auditoria",
   "settings.audit.saved": "Retenção salva.",
-  "settings.back": "Voltar a Configurações",
 
   "unsaved.title": "Salvar as alterações?",
   "unsaved.body": "Você mudou {{what}} de {{agent}} e ainda não salvou.",

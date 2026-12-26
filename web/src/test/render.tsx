@@ -38,7 +38,7 @@ export async function expectAccessible(node: Element = document.body) {
   expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
 }
 
-/** Waits for the shell to be past boot (rail visible). */
+/** Waits for the shell to be past boot (sections visible). */
 export async function ready() {
   await screen.findByRole("navigation", { name: /Principal|Main/ });
 }

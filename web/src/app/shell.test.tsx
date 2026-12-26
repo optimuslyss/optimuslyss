@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import axe from "axe-core";
 import { screen, waitFor, within } from "@testing-library/react";
 import { MOCK_PASSWORD } from "../api/mock";
@@ -23,13 +23,47 @@ describe("boot", () => {
     expect(JSON.parse(localStorage.getItem("oly.prefs") ?? "{}").lastRoute).toBe("/chat");
   });
 
-  it("rail links are named by their visible text (label-content-name-mismatch)", async () => {
+  it("section links are named by their text, seen or not (label-content-name-mismatch)", async () => {
     renderApp();
     await ready();
-    const rail = screen.getByRole("navigation", { name: "Principal" });
-    const r = await axe.run(rail, { runOnly: { type: "rule", values: ["label-content-name-mismatch"] } });
+    const nav = screen.getByRole("navigation", { name: "Principal" });
+    const r = await axe.run(nav, { runOnly: { type: "rule", values: ["label-content-name-mismatch"] } });
     expect(r.violations).toEqual([]);
-    expect(rail.querySelector("a[aria-label]")).toBeNull();
+    expect(nav.querySelector("a[aria-label]")).toBeNull();
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["Conversas", "Agentes", "Provedores", "MCP", "Custos", "Configurações"]);
+  });
+
+  it("the column stays between sections: same navigation, and each list comes from its side", async () => {
+    const { user } = renderApp();
+    await ready();
+    const nav = screen.getByRole("navigation", { name: "Principal" });
+    const column = nav.closest("aside") as HTMLElement;
+    const list = () => column.querySelector(".anim-column");
+    await within(column).findByRole("navigation", { name: "Conversas" });
+    expect(list()?.hasAttribute("data-from")).toBe(false); // nothing moves when the app opens
+    await user.click(within(nav).getByRole("link", { name: "Custos" }));
+    const month = await within(column).findByRole("radio", { name: "Este mês" });
+    expect(list()?.getAttribute("data-from")).toBe("right");
+    expect(within(nav).getByRole("link", { current: "page" }).textContent).toBe("Custos");
+    await user.click(month);
+    expect(within(screen.getByRole("banner")).getByText("Este mês")).toBeTruthy();
+    await user.click(within(nav).getByRole("link", { name: "Agentes" }));
+    await within(column).findByRole("navigation", { name: "Agentes" });
+    expect(list()?.getAttribute("data-from")).toBe("left");
+    expect(screen.getByRole("navigation", { name: "Principal" })).toBe(nav);
+    await expectAccessible();
+  });
+
+  it("the sections of Configurações are in the column", async () => {
+    const { user } = renderApp({ route: "/settings" });
+    await ready();
+    const list = await screen.findByRole("navigation", { name: "Configurações" });
+    expect(await screen.findByRole("heading", { level: 1, name: "Aparência" })).toBeTruthy();
+    await user.click(within(list).getByRole("link", { name: "Modelos e agentes" }));
+    expect(await screen.findByRole("heading", { name: "Modelo utilitário" })).toBeTruthy();
+    expect(location.hash).toBe("#/settings/models");
+    expect(screen.getByRole("navigation", { name: "Configurações" })).toBe(list);
+    await expectAccessible();
   });
 
   it("subscribes once to every M1, M2 and M3 topic family", async () => {
@@ -51,6 +85,45 @@ describe("boot", () => {
     expect(screen.getByRole("main")).toBeTruthy();
     expect(screen.getByRole("form", { name: "Nova mensagem" })).toBeTruthy();
     await expectAccessible();
+  });
+});
+
+describe("under 1100 px", () => {
+  const wide = window.matchMedia;
+  afterEach(() => void (window.matchMedia = wide));
+
+  it("the column is a drawer, opened from every section, that says what is pending", async () => {
+    window.matchMedia = vi.fn((q: string) => ({ ...wide(q), matches: false }));
+    const { user, mock } = renderApp({ route: "/costs" });
+    mock.studio.approvals.push({ id: "apr_1", status: "pending", thread_id: "thr_1", agent_id: "agt_default" } as never);
+    const menu = await screen.findByRole("button", { name: "Mostrar menu, 1 aprovação pendente" });
+    expect(screen.queryByRole("navigation", { name: "Principal" })).toBeNull();
+    await user.click(menu);
+    const drawer = await screen.findByRole("dialog", { name: "Custos" });
+    expect(within(drawer).getByRole("radio", { name: "Hoje" })).toBeTruthy();
+    expect(within(drawer).getByRole("link", { name: "Conversas, 1 aprovação pendente" })).toBeTruthy();
+    await expectAccessible(drawer);
+    await user.click(within(drawer).getByRole("link", { name: "Agentes" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(location.hash).toMatch(/^#\/agents/);
+    // The page that had the opener is gone: the focus goes to the same button of the new one.
+    await screen.findByRole("heading", { level: 1, name: "Assistente" });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Mostrar menu/ })));
+  });
+
+  it("the changes of a session, which cover the chat, keep the menu", async () => {
+    window.matchMedia = vi.fn((q: string) => ({ ...wide(q), matches: false }));
+    const { user } = renderApp({ route: "/chat/thr_imposto", projects: true });
+    await user.click(await screen.findByRole("button", { name: "Mostrar alterações" }));
+    const panel = await screen.findByRole("complementary", { name: "Alterações" });
+    expect(within(panel).getByRole("button", { name: "Mostrar menu" })).toBeTruthy();
+  });
+
+  it("the first run can reach the sections too", async () => {
+    window.matchMedia = vi.fn((q: string) => ({ ...wide(q), matches: false }));
+    const { user } = renderApp({ scenario: "empty" });
+    await user.click(await screen.findByRole("button", { name: "Mostrar menu" }));
+    expect(within(await screen.findByRole("dialog")).getByRole("link", { name: "Provedores" })).toBeTruthy();
   });
 });
 

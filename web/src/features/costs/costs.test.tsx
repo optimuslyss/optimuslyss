@@ -70,10 +70,12 @@ describe("settings", () => {
     expect(await screen.findByText("Salvo")).toBeTruthy();
     await user.selectOptions(screen.getByLabelText("Idioma"), "en");
     expect(document.documentElement.lang).toBe("en");
-    expect(await screen.findByRole("heading", { level: 1, name: "Settings" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "Appearance" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Chats" })).toBeTruthy();
     expect(document.title).toBe("Settings · Optimuslyss");
-    expect(screen.getByText(/Version 2026.12.10/)).toBeTruthy();
+    await expectAccessible();
+    await user.click(screen.getByRole("link", { name: "Models and agents" }));
+    expect(await screen.findByText(/Version 2026.12.10/)).toBeTruthy();
     await expectAccessible();
   });
 });

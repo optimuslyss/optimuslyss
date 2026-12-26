@@ -439,9 +439,7 @@ export const studioEn: Record<StudioKey, string> = {
   "settings.audit.title": "Audit log",
   "settings.audit.retention": "Keep for",
   "settings.audit.days": "{{count}} days",
-  "settings.audit.open": "Open audit log",
   "settings.audit.saved": "Retention saved.",
-  "settings.back": "Back to Settings",
 
   "unsaved.title": "Save the changes?",
   "unsaved.body": "You changed {{what}} of {{agent}} and have not saved.",

@@ -1,16 +1,15 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
-import { Blocks, Coins, MessagesSquare, PlugZap, Settings, SquareUser, TriangleAlert } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
 import { useCore, useCoreEvent } from "../core/core";
 import { useT, type MessageKey } from "../i18n";
-import { navigate, useRoute, type Route } from "../lib/router";
+import { navigate, useRoute } from "../lib/router";
 import { cn } from "../lib/utils";
-import { Logo } from "../components/logo";
 import { Button } from "../components/ui/button";
 import { Dialog } from "../components/ui/dialog";
 import { Skeleton, useAnnouncer } from "../components/ui/misc";
 import { setTitlePending, ShellCtx, useTitle } from "./shell-context";
 import { VaultScreen } from "./VaultScreen";
-import { panelClass } from "./layout";
+import { Column, panelClass } from "./layout";
 import { LocalAddressDialog } from "../features/providers/LocalAddressDialog";
 import { ChatPage } from "../features/chat/ChatPage";
 import { agentOf, approvalTitle, focusApproval } from "../features/chat/ApprovalCard";
@@ -22,7 +21,6 @@ const CostsPage = lazy(() => import("../features/costs/CostsPage").then((m) => (
 const SettingsPage = lazy(() => import("../features/settings/SettingsPage").then((m) => ({ default: m.SettingsPage })));
 const AgentsPage = lazy(() => import("../features/agents/AgentsPage").then((m) => ({ default: m.AgentsPage })));
 const McpPage = lazy(() => import("../features/mcp/McpPage").then((m) => ({ default: m.McpPage })));
-const AuditSettingsPage = lazy(() => import("../features/audit/AuditSettingsPage").then((m) => ({ default: m.AuditSettingsPage })));
 const AddProviderDialog = lazy(() => import("../features/providers/AddProviderDialog").then((m) => ({ default: m.AddProviderDialog })));
 
 /** Moves focus to the next (or previous) landmark marked `data-region` (F6, design §4.4). */
@@ -121,8 +119,7 @@ export function Shell() {
         {t("app.skip")}
       </a>
       <div className="flex h-full bg-sunken">
-        <Rail />
-        {!core.providers ? <ContentSkeleton /> : <Page />}
+        <Column>{!core.providers ? <ContentSkeleton /> : <Page />}</Column>
       </div>
       {add.loaded && (
         <Suspense>
@@ -150,67 +147,10 @@ function Page() {
         <McpPage id={route.id} />
       ) : route.page === "costs" ? (
         <CostsPage />
-      ) : route.section === "audit" ? (
-        <AuditSettingsPage q={route.q} />
       ) : (
-        <SettingsPage />
+        <SettingsPage section={route.section} q={route.q} />
       )}
     </Suspense>
-  );
-}
-
-const railItems: { route: Route; icon: typeof MessagesSquare; label: "nav.chat" | "nav.agents" | "nav.providers" | "nav.mcp" | "nav.costs" | "nav.settings" }[] = [
-  { route: { page: "chat" }, icon: MessagesSquare, label: "nav.chat" },
-  { route: { page: "agents" }, icon: SquareUser, label: "nav.agents" },
-  { route: { page: "providers" }, icon: PlugZap, label: "nav.providers" },
-  { route: { page: "mcp" }, icon: Blocks, label: "nav.mcp" },
-  { route: { page: "costs" }, icon: Coins, label: "nav.costs" },
-  { route: { page: "settings" }, icon: Settings, label: "nav.settings" },
-];
-
-function Rail() {
-  const t = useT();
-  const route = useRoute();
-  const pending = useCore().pending.length;
-  const item = ({ route: r, icon: Icon, label }: (typeof railItems)[number]) => {
-    const active = route.page === r.page;
-    const badge = label === "nav.chat" && pending > 0;
-    return (
-      <li key={label}>
-        <a
-          href={`#/${r.page}`}
-          aria-current={active ? "page" : undefined}
-          className={cn(
-            "relative flex w-15 flex-col items-center gap-1 rounded-md py-2 text-xs text-muted hover:bg-background",
-            active && "bg-accent-soft text-primary hover:bg-accent-soft",
-          )}
-        >
-          <Icon aria-hidden className="size-5" />
-          {/* Pending approvals (design 4.1): a number on the icon; the name says it in words. */}
-          {badge && (
-            <span aria-hidden className="tabular absolute right-3 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-xs leading-none text-primary-foreground">
-              {pending}
-            </span>
-          )}
-          {/* The visible text is the name (no aria-label to disagree with it, WCAG 2.5.3); soft hyphens
-              only break words wider than the rail. Under 720 px it stays for screen readers only. */}
-          <span aria-hidden={badge || undefined} className="max-w-full text-center leading-tight max-[719px]:sr-only">
-            {t(`${label}.rail`)}
-          </span>
-          {badge && <span className="sr-only">{t("nav.chat.pending", { count: pending })}</span>}
-        </a>
-      </li>
-    );
-  };
-  return (
-    <nav aria-label={t("nav.main")} data-region className="flex w-rail shrink-0 flex-col items-center border-r border-border py-2">
-      {/* Slot for the instance picker (SRV-02, M7); just the app mark in M1. */}
-      <div aria-hidden className="mb-2 flex h-10 items-center">
-        <Logo className="size-7" />
-      </div>
-      <ul className="flex flex-col gap-1">{railItems.slice(0, 2).map(item)}</ul>
-      <ul className="mt-auto flex flex-col gap-1">{railItems.slice(2).map(item)}</ul>
-    </nav>
   );
 }
 
@@ -222,7 +162,11 @@ function BootSkeleton() {
       <div role="status" className="sr-only">
         {t("app.boot.connecting")}
       </div>
-      <div className="w-rail shrink-0 border-r border-border" />
+      <div className="flex w-list shrink-0 flex-col gap-3 p-4 max-[1099px]:hidden">
+        {Array.from({ length: 6 }, (_, i) => (
+          <Skeleton key={i} className="h-5" />
+        ))}
+      </div>
       <ContentSkeleton />
     </div>
   );
@@ -230,17 +174,10 @@ function BootSkeleton() {
 
 function ContentSkeleton() {
   return (
-    <>
-      <div className="flex w-list shrink-0 flex-col gap-3 p-4 max-[1099px]:hidden">
-        {Array.from({ length: 6 }, (_, i) => (
-          <Skeleton key={i} className="h-5" />
-        ))}
-      </div>
-      <div className={cn(panelClass, "gap-4 p-8 max-[1099px]:ml-2")}>
-        <Skeleton className="h-6 w-1/3" />
-        <Skeleton className="h-24 w-2/3" />
-      </div>
-    </>
+    <div className={cn(panelClass, "gap-4 p-8 max-[1099px]:ml-2")}>
+      <Skeleton className="h-6 w-1/3" />
+      <Skeleton className="h-24 w-2/3" />
+    </div>
   );
 }
 

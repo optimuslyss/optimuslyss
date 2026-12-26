@@ -3,6 +3,7 @@ import { ArrowLeft, ChevronRight, Copy, GitCommitHorizontal, RefreshCw, X } from
 import type { ApiError, FileChange, FileStatus, Workspace, WorkspaceChanges } from "../../api/bindings";
 import { asApiError, isActive, useCore, useCoreEvent } from "../../core/core";
 import { errorText, useT } from "../../i18n";
+import { DrawerToggle } from "../../app/layout";
 import { cn } from "../../lib/utils";
 import { Banner, IconButton, Skeleton, useAnnouncer } from "../../components/ui/misc";
 import { parseDiff, visible } from "./diff";
@@ -63,9 +64,12 @@ export function ChangesPanel({ workspace, wide, onClose }: { workspace: Workspac
     <aside aria-label={t("changes.title")} data-region className={cn("flex min-h-0 flex-col bg-background", wide ? "w-[440px] shrink-0 border-l border-border" : "min-w-0 flex-1")}>
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3">
         {!wide && (
-          <IconButton label={t("changes.back")} onClick={onClose}>
-            <ArrowLeft aria-hidden />
-          </IconButton>
+          <>
+            <DrawerToggle />
+            <IconButton label={t("changes.back")} onClick={onClose}>
+              <ArrowLeft aria-hidden />
+            </IconButton>
+          </>
         )}
         <h2 className="font-semibold">{t("changes.title")}</h2>
         {data && data.total > 0 && (

@@ -4,10 +4,11 @@ import type { ApiError, Message, ModelRef, ReasoningEffort, ThreadContext, Works
 import { asApiError, findModel, isActive, isUsable, useCore, useCoreEvent, usableModels } from "../../core/core";
 import { errorText, useT } from "../../i18n";
 import { setPrefs, usePrefs } from "../../lib/prefs";
+import { Logo } from "../../components/logo";
 import { navigate } from "../../lib/router";
 import { hasNoModels, vendorName } from "../../lib/vendor";
 import { cn } from "../../lib/utils";
-import { ContentHeader, ListLayout, ListToggle, useMedia } from "../../app/layout";
+import { ContentHeader, ListLayout, useMedia } from "../../app/layout";
 import { useShell, useTitle } from "../../app/shell-context";
 import { Button } from "../../components/ui/button";
 import { Banner, Hint, IconButton, Skeleton, useAnnouncer } from "../../components/ui/misc";
@@ -66,7 +67,13 @@ export function ChatPage({ id }: { id?: string }) {
   }, [api, projectId, workspaceId]);
   useEffect(loadWorkspace, [loadWorkspace]);
 
-  if (!id && listMode === "bots" && usableModels(core).length === 0 && !core.threads?.length) return <Onboarding />;
+  if (!id && listMode === "bots" && usableModels(core).length === 0 && !core.threads?.length)
+    return (
+      <ListLayout list={<Logo className="m-auto size-14 text-muted" />} listTitle={t("chat.list.title")}>
+        <ContentHeader />
+        <Onboarding />
+      </ListLayout>
+    );
   // Side by side the panel follows the preference. In a narrower window it covers the chat, so it only opens on request.
   const changesOpen = wide ? showChanges : !!id && covering === id;
   const setChangesOpen = (open: boolean) => (wide ? setPrefs({ showChanges: open }) : setCovering(open ? id : undefined));
@@ -377,7 +384,7 @@ function Conversation({
         case "compaction_stalled":
           return [{ label: t("chat.newChat"), run: () => navigate({ page: "chat" }) }, switchModel];
         case "utility_model_failed":
-          return [{ label: t("chat.context.chooseUtility"), run: () => navigate({ page: "settings" }) }];
+          return [{ label: t("chat.context.chooseUtility"), run: () => navigate({ page: "settings", section: "models" }) }];
       }
       const acts: ErrorAction[] = [];
       if (e.retryable && userText) acts.push({ label: t("chat.error.retry"), run: () => void send(userText) }, switchModel);
@@ -481,7 +488,6 @@ function Conversation({
   return (
     <>
       <ContentHeader>
-        <ListToggle label={t("nav.showList")} />
         <AgentChip
           agent={agent}
           agents={agents ?? []}
@@ -635,7 +641,7 @@ function Conversation({
             )
           )}
           {percent >= 75 && noUtility && (
-            <Banner tone="info" live={false} actions={<Button size="sm" onClick={() => navigate({ page: "settings" })}>{t("chat.context.chooseUtility")}</Button>}>
+            <Banner tone="info" live={false} actions={<Button size="sm" onClick={() => navigate({ page: "settings", section: "models" })}>{t("chat.context.chooseUtility")}</Button>}>
               {t("chat.context.noUtility")}
             </Banner>
           )}

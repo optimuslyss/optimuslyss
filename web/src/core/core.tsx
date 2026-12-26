@@ -75,7 +75,7 @@ export type Core = {
   /** Every agent, archived ones too (the list footer, old chats). */
   agents?: Agent[];
   agentsError?: ApiError;
-  /** Pending approvals, oldest first: rail badge, window title, Ctrl+Shift+A (C-16). */
+  /** Pending approvals, oldest first: section badge, window title, Ctrl+Shift+A (C-16). */
   pending: Approval[];
   /** Approvals seen in this session (requested, decided, listed), by id. */
   approvals: Record<string, Approval>;

@@ -11,7 +11,7 @@ import { arrowNav } from "../../lib/keys";
 import { usePrefs } from "../../lib/prefs";
 import { AGENT_TABS, blockNavigation, navigate, routePath, type AgentTab } from "../../lib/router";
 import { cn } from "../../lib/utils";
-import { ContentHeader, ListLayout, ListToggle } from "../../app/layout";
+import { ContentHeader, ListHeader, ListLayout } from "../../app/layout";
 import { useTitle } from "../../app/shell-context";
 import { Button } from "../../components/ui/button";
 import { ConfirmDialog } from "../../components/ui/dialog";
@@ -53,9 +53,7 @@ export function AgentsPage({ id, tab, q }: { id?: string; tab?: AgentTab; q?: st
 
   return (
     <ListLayout list={<AgentList active={id} onNew={() => setCreating(true)} />} listTitle={t("agents.title")}>
-      <ContentHeader>
-        <ListToggle label={t("nav.showAgents")} />
-      </ContentHeader>
+      <ContentHeader />
       <main id="main" tabIndex={-1} data-region className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         {core.agentsError && (
           <div className="p-6">
@@ -113,12 +111,11 @@ function AgentList({ active, onNew }: { active?: string; onNew: () => void }) {
 
   return (
     <nav aria-label={t("agents.title")} data-region className="flex min-h-0 flex-1 flex-col">
-      <div className="flex h-12 shrink-0 items-center justify-between border-b border-border px-4">
-        <h2 className="font-semibold">{t("agents.title")}</h2>
+      <ListHeader title={t("agents.title")}>
         <IconButton label={t("agents.list.new")} onClick={onNew} data-close-list>
           <Plus aria-hidden />
         </IconButton>
-      </div>
+      </ListHeader>
       {live.length >= SEARCH_FROM && (
         <div className="px-2 pt-2">
           <Input type="search" aria-label={t("agents.list.search")} placeholder={t("agents.list.search")} value={query} onChange={(e) => setQuery(e.target.value)} />

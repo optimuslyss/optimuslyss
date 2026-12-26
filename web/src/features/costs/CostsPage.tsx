@@ -7,7 +7,7 @@ import { fmtDate, fmtMoney, fmtTokens, localDay } from "../../lib/format";
 import { usePrefs } from "../../lib/prefs";
 import { navigate } from "../../lib/router";
 import { cn } from "../../lib/utils";
-import { ContentHeader, panelClass } from "../../app/layout";
+import { ContentHeader, ListHeader, ListLayout } from "../../app/layout";
 import { useTitle } from "../../app/shell-context";
 import { Button } from "../../components/ui/button";
 import { Badge, Hint, Skeleton } from "../../components/ui/misc";
@@ -89,20 +89,32 @@ export function CostsPage() {
   const providerOf = (id: string | null) => core.providers?.find((p) => p.id === id);
   const isLocal = (r: UsageRow) => providerOf(r.provider_id)?.kind === "local" || !!r.provider_id?.startsWith("loc_");
 
+  const list = (
+    <div data-region className="flex min-h-0 flex-1 flex-col">
+      <ListHeader title={t("costs.title")} />
+      <fieldset className="flex flex-col p-2">
+        <legend className="px-2 pb-1 pt-2 text-xs text-muted">{t("costs.period")}</legend>
+        {PERIODS.map((p) => (
+          <label
+            key={p}
+            className={cn(
+              "cursor-pointer rounded-md px-2 py-1.5 hover:bg-background has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring",
+              p === period && "bg-accent-soft hover:bg-accent-soft",
+            )}
+          >
+            <input type="radio" name="period" value={p} checked={p === period} onChange={() => setPeriod(p)} className="sr-only" />
+            {t(`costs.period.${p}` as MessageKey)}
+          </label>
+        ))}
+      </fieldset>
+    </div>
+  );
+
   return (
-    <div className={cn(panelClass, "ml-2")}>
+    <ListLayout list={list} listTitle={t("costs.title")}>
       <ContentHeader>
         <h1 className="font-semibold">{t("costs.title")}</h1>
-        <span className="flex-1" />
-        <fieldset className="flex rounded-md border border-border-strong p-0.5">
-          <legend className="sr-only">{t("costs.period")}</legend>
-          {PERIODS.map((p) => (
-            <label key={p} className={cn("cursor-pointer rounded-sm px-2 py-0.5 text-sm has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring", p === period && "bg-accent-soft text-primary")}>
-              <input type="radio" name="period" value={p} checked={p === period} onChange={() => setPeriod(p)} className="sr-only" />
-              {t(`costs.period.${p}` as MessageKey)}
-            </label>
-          ))}
-        </fieldset>
+        <span className="text-muted">{t(`costs.period.${period}` as MessageKey)}</span>
       </ContentHeader>
       <main id="main" tabIndex={-1} data-region className="flex-1 overflow-y-auto p-6">
         <div className="mx-auto flex max-w-5xl flex-col gap-6">
@@ -127,7 +139,7 @@ export function CostsPage() {
           )}
         </div>
       </main>
-    </div>
+    </ListLayout>
   );
 }
 
