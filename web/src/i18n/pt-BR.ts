@@ -332,6 +332,8 @@ export const ptBR = {
   "settings.theme.system": "Sistema",
   "settings.theme.light": "Claro",
   "settings.theme.dark": "Escuro",
+  "settings.theme.lightPalette": "Tema claro",
+  "settings.theme.darkPalette": "Tema escuro",
   "settings.language": "Idioma",
   "settings.currency": "Moeda",
   "settings.currency.usdOnly": "Os custos aparecem em dólar (US$). A conversão para real chega depois.",

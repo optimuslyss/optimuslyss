@@ -188,16 +188,24 @@ export function ThreadList({ active }: { active?: string }) {
                         tabIndex={th.id === tabbable ? 0 : -1}
                         onKeyDown={(e) => onItemKey(e, th)}
                         className={cn(
-                          "flex items-center gap-2 rounded-md py-1.5 pl-2 pr-9 hover:bg-background",
+                          "flex items-center gap-2.5 rounded-md py-1.5 pl-2 pr-9 hover:bg-background",
                           th.id === active && "bg-accent-soft hover:bg-accent-soft",
                         )}
                       >
                         {(() => {
                           const agent = agentOf(core.agents, th.agent_id);
-                          return agent ? <AgentAvatar agent={agent} size={20} /> : null;
+                          return agent ? <AgentAvatar agent={agent} size={32} /> : null;
                         })()}
-                        <span className="flex-1 truncate">{th.title}</span>
-                        {agentOf(core.agents, th.agent_id)?.archived_at && <span className="text-xs text-muted">{t("common.archived")}</span>}
+                        <span className="flex min-w-0 flex-1 flex-col">
+                          <span className="truncate">{th.title}</span>
+                          <span className="flex min-w-0 gap-1 text-xs text-muted">
+                            {agentOf(core.agents, th.agent_id) && <span className="truncate">{agentOf(core.agents, th.agent_id)?.name}</span>}
+                            {agentOf(core.agents, th.agent_id)?.archived_at && <span className="shrink-0">· {t("common.archived")}</span>}
+                            <span className="tabular shrink-0">
+                              · {isToday(th.updated_at) ? fmtTime(th.updated_at, lang) : fmtDate(th.updated_at, lang, { day: "2-digit", month: "2-digit" })}
+                            </span>
+                          </span>
+                        </span>
                         {!!th.pending_approvals && (
                           <>
                             <span aria-hidden className="size-2 shrink-0 rounded-full bg-primary" />
@@ -210,9 +218,6 @@ export function ThreadList({ active }: { active?: string }) {
                             <span className="sr-only">{t("chat.list.generating")}</span>
                           </>
                         )}
-                        <span className="tabular text-xs text-muted">
-                          {isToday(th.updated_at) ? fmtTime(th.updated_at, lang) : fmtDate(th.updated_at, lang, { day: "2-digit", month: "2-digit" })}
-                        </span>
                       </a>
                       <Menu.Root>
                         <Menu.Trigger asChild>

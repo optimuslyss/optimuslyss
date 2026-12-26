@@ -327,6 +327,8 @@ export const en: Record<MessageKey, string> = {
   "settings.theme.system": "System",
   "settings.theme.light": "Light",
   "settings.theme.dark": "Dark",
+  "settings.theme.lightPalette": "Light theme",
+  "settings.theme.darkPalette": "Dark theme",
   "settings.language": "Language",
   "settings.currency": "Currency",
   "settings.currency.usdOnly": "Costs are shown in US dollars (US$). Other currencies come later.",

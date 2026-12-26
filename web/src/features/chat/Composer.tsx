@@ -60,7 +60,7 @@ export function Composer({
 
   return (
     <form aria-label={t("chat.composer.form")} data-region onSubmit={submit} className="mx-auto w-full max-w-content px-4 pb-3">
-      <div className="flex flex-col gap-2 rounded-lg border border-border-strong bg-surface p-2 focus-within:border-ring">
+      <div className="flex flex-col gap-2 rounded-xl border border-border-strong bg-surface p-2 focus-within:border-ring">
         <textarea
           id="composer"
           ref={ref}
@@ -77,11 +77,11 @@ export function Composer({
           {children}
           <span className="flex-1" />
           {busy ? (
-            <IconButton label={t("chat.composer.stop")} variant="secondary" onClick={onStop}>
+            <IconButton label={t("chat.composer.stop")} variant="secondary" className="rounded-full" onClick={onStop}>
               <Square aria-hidden />
             </IconButton>
           ) : (
-            <IconButton label={t("chat.composer.send")} variant="primary" type="submit" disabled={!canSend}>
+            <IconButton label={t("chat.composer.send")} variant="primary" className="rounded-full" type="submit" disabled={!canSend}>
               <SendHorizontal aria-hidden />
             </IconButton>
           )}

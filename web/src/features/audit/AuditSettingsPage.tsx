@@ -5,7 +5,7 @@ import type { Settings } from "../../api/bindings";
 import { asApiError, useCore } from "../../core/core";
 import { errorText, useT } from "../../i18n";
 import { navigate } from "../../lib/router";
-import { ContentHeader } from "../../app/layout";
+import { ContentHeader, panelClass } from "../../app/layout";
 import { useTitle } from "../../app/shell-context";
 import { inputClass } from "../../components/ui/field";
 import { cn } from "../../lib/utils";
@@ -41,7 +41,7 @@ export function AuditSettingsPage({ q }: { q?: string }) {
   }
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col">
+    <div className={cn(panelClass, "ml-2")}>
       <ContentHeader>
         <a href="#/settings" className="inline-flex items-center gap-1 rounded-md px-1 text-sm text-muted hover:text-foreground">
           <ArrowLeft aria-hidden className="size-4" />

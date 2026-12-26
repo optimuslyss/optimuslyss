@@ -7,7 +7,7 @@ import { fmtDate, fmtMoney, fmtTokens, localDay } from "../../lib/format";
 import { usePrefs } from "../../lib/prefs";
 import { navigate } from "../../lib/router";
 import { cn } from "../../lib/utils";
-import { ContentHeader } from "../../app/layout";
+import { ContentHeader, panelClass } from "../../app/layout";
 import { useTitle } from "../../app/shell-context";
 import { Button } from "../../components/ui/button";
 import { Badge, Hint, Skeleton } from "../../components/ui/misc";
@@ -90,7 +90,7 @@ export function CostsPage() {
   const isLocal = (r: UsageRow) => providerOf(r.provider_id)?.kind === "local" || !!r.provider_id?.startsWith("loc_");
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col">
+    <div className={cn(panelClass, "ml-2")}>
       <ContentHeader>
         <h1 className="font-semibold">{t("costs.title")}</h1>
         <span className="flex-1" />

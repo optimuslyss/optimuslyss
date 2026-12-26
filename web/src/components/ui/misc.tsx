@@ -7,7 +7,7 @@ import { Button } from "./button";
 
 /** Design §12 `Skeleton`: no shimmer (§10). */
 export function Skeleton({ className }: { className?: string }) {
-  return <div aria-hidden className={cn("rounded-md bg-sunken", className)} />;
+  return <div aria-hidden className={cn("rounded-md bg-border/70", className)} />;
 }
 
 /** Design §12 `Badge`, neutral (e.g. "local"). */

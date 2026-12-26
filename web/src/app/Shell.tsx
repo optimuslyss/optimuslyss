@@ -10,6 +10,7 @@ import { Dialog } from "../components/ui/dialog";
 import { Skeleton, useAnnouncer } from "../components/ui/misc";
 import { setTitlePending, ShellCtx, useTitle } from "./shell-context";
 import { VaultScreen } from "./VaultScreen";
+import { panelClass } from "./layout";
 import { LocalAddressDialog } from "../features/providers/LocalAddressDialog";
 import { ChatPage } from "../features/chat/ChatPage";
 import { agentOf, approvalTitle, focusApproval } from "../features/chat/ApprovalCard";
@@ -119,7 +120,7 @@ export function Shell() {
       >
         {t("app.skip")}
       </a>
-      <div className="flex h-full">
+      <div className="flex h-full bg-sunken">
         <Rail />
         {!core.providers ? <ContentSkeleton /> : <Page />}
       </div>
@@ -180,7 +181,7 @@ function Rail() {
           href={`#/${r.page}`}
           aria-current={active ? "page" : undefined}
           className={cn(
-            "relative flex w-16 flex-col items-center gap-1 rounded-md py-2 text-xs text-muted hover:bg-background",
+            "relative flex w-15 flex-col items-center gap-1 rounded-md py-2 text-xs text-muted hover:bg-background",
             active && "bg-accent-soft text-primary hover:bg-accent-soft",
           )}
         >
@@ -202,7 +203,7 @@ function Rail() {
     );
   };
   return (
-    <nav aria-label={t("nav.main")} data-region className="flex w-rail shrink-0 flex-col items-center border-r border-border bg-sunken py-2">
+    <nav aria-label={t("nav.main")} data-region className="flex w-rail shrink-0 flex-col items-center border-r border-border py-2">
       {/* Slot for the instance picker (SRV-02, M7); just the app mark in M1. */}
       <div aria-hidden className="mb-2 flex h-10 items-center">
         <Logo className="size-7" />
@@ -217,11 +218,11 @@ function BootSkeleton() {
   const t = useT();
   useTitle(t("app.boot.connecting"));
   return (
-    <div className="flex h-full">
+    <div className="flex h-full bg-sunken">
       <div role="status" className="sr-only">
         {t("app.boot.connecting")}
       </div>
-      <div className="w-rail shrink-0 border-r border-border bg-sunken" />
+      <div className="w-rail shrink-0 border-r border-border" />
       <ContentSkeleton />
     </div>
   );
@@ -230,12 +231,12 @@ function BootSkeleton() {
 function ContentSkeleton() {
   return (
     <>
-      <div className="flex w-list shrink-0 flex-col gap-3 border-r border-border bg-sunken p-4 max-[1099px]:hidden">
+      <div className="flex w-list shrink-0 flex-col gap-3 p-4 max-[1099px]:hidden">
         {Array.from({ length: 6 }, (_, i) => (
           <Skeleton key={i} className="h-5" />
         ))}
       </div>
-      <div className="flex flex-1 flex-col gap-4 p-8">
+      <div className={cn(panelClass, "gap-4 p-8 max-[1099px]:ml-2")}>
         <Skeleton className="h-6 w-1/3" />
         <Skeleton className="h-24 w-2/3" />
       </div>

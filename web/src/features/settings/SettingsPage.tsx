@@ -4,15 +4,15 @@ import type { ModelRef, Settings } from "../../api/bindings";
 import { asApiError, useCore } from "../../core/core";
 import { errorText, useT } from "../../i18n";
 import { fmtDate } from "../../lib/format";
-import { setPrefs, usePrefs, type Lang, type Theme } from "../../lib/prefs";
-import { ContentHeader } from "../../app/layout";
+import { setPrefs, usePrefs, type Lang } from "../../lib/prefs";
+import { cn } from "../../lib/utils";
+import { ContentHeader, panelClass } from "../../app/layout";
 import { useShell, useTitle } from "../../app/shell-context";
 import { Button } from "../../components/ui/button";
 import { inputClass } from "../../components/ui/field";
 import { Banner, useAnnouncer } from "../../components/ui/misc";
 import { ModelPicker } from "../chat/ModelPicker";
-
-const THEMES: Theme[] = ["system", "light", "dark"];
+import { ThemePicker } from "./ThemePicker";
 
 /**
  * Design §5.8, cut to what M1 has (plan D4, D5, D15): theme and language in localStorage,
@@ -49,7 +49,7 @@ export function SettingsPage() {
   }
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col">
+    <div className={cn(panelClass, "ml-2")}>
       <ContentHeader>
         <h1 className="font-semibold">{t("settings.title")}</h1>
       </ContentHeader>
@@ -57,15 +57,7 @@ export function SettingsPage() {
         <form className="mx-auto flex max-w-xl flex-col gap-8" onSubmit={(e) => e.preventDefault()}>
           <section className="flex flex-col gap-2">
             <h2 className="text-lg font-semibold">{t("settings.appearance")}</h2>
-            <fieldset className="flex flex-col gap-1">
-              <legend className="mb-1 text-sm font-medium">{t("settings.theme")}</legend>
-              {THEMES.map((th) => (
-                <label key={th} className="flex items-center gap-2">
-                  <input type="radio" name="theme" value={th} checked={prefs.theme === th} onChange={() => save({ theme: th })} className="size-4 accent-primary" />
-                  {t(`settings.theme.${th}`)}
-                </label>
-              ))}
-            </fieldset>
+            <ThemePicker save={save} />
           </section>
 
           <section className="flex flex-col gap-2">

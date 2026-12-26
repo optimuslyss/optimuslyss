@@ -65,6 +65,8 @@ describe("settings", () => {
     await ready();
     await user.click(await screen.findByRole("radio", { name: "Escuro" }));
     expect(document.documentElement.classList.contains("dark")).toBe(true);
+    await user.click(within(screen.getByRole("group", { name: "Tema escuro" })).getByRole("radio", { name: "Noite" }));
+    expect(document.documentElement.dataset.theme).toBe("noite");
     expect(await screen.findByText("Salvo")).toBeTruthy();
     await user.selectOptions(screen.getByLabelText("Idioma"), "en");
     expect(document.documentElement.lang).toBe("en");

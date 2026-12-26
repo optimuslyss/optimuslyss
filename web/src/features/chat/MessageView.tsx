@@ -43,11 +43,11 @@ export const UserMessage = memo(function UserMessage({ message }: { message: Mes
   return (
     <article className="flex flex-col gap-1">
       <h3 className="sr-only">{t("chat.msg.heading.user", { time })}</h3>
-      <div aria-hidden className="flex justify-between text-xs text-muted">
+      <div aria-hidden className="flex justify-end gap-2 text-xs text-muted">
         <span className="font-medium">{t("chat.msg.you")}</span>
         <span className="tabular">{time}</span>
       </div>
-      <div className="whitespace-pre-wrap rounded-md bg-sunken px-3 py-2 text-md">{message.text}</div>
+      <div className="max-w-[85%] self-end whitespace-pre-wrap rounded-xl border border-border bg-surface px-3.5 py-2 text-md wrap-anywhere">{message.text}</div>
     </article>
   );
 });
