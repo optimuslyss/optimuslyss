@@ -237,6 +237,7 @@ mod tests {
             read_write: vec![],
             read_only: vec![],
             network: false,
+            tcp: crate::ExtraTcp::None,
             envs: vec![],
             limits,
         }

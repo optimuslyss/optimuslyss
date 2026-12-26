@@ -332,6 +332,7 @@ mod tests {
             read_write: vec![],
             read_only: vec![],
             network: false,
+            tcp: oly_sandbox::ExtraTcp::None,
             envs: vec![],
             limits: Limits::AGENT,
         };
