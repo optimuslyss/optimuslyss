@@ -129,6 +129,28 @@ pub fn attach(conn: &Connection, thread_id: &str, id: &str) -> rusqlite::Result<
     )? == 1)
 }
 
+/// The thread of a delegated task works in the folder of the task above it.
+pub fn inherit(conn: &Connection, thread_id: &str, parent_task: &str) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE threads SET workspace_id = (SELECT t.workspace_id FROM tasks k
+             JOIN threads t ON t.id = k.thread_id WHERE k.id = ?2)
+         WHERE id = ?1",
+        [thread_id, parent_task],
+    )
+    .map(|_| ())
+}
+
+/// The folder a delegated task shares with its team, if any.
+pub fn shared_by_team(conn: &Connection, thread_id: &str) -> rusqlite::Result<Option<String>> {
+    conn.query_row(
+        "SELECT workspace_id FROM threads WHERE id = ?1 AND channel = 'team'",
+        [thread_id],
+        |r| r.get(0),
+    )
+    .optional()
+    .map(Option::flatten)
+}
+
 pub fn set_published(conn: &Connection, id: &str, sha: &str) -> rusqlite::Result<()> {
     conn.execute(
         "UPDATE workspaces SET published_sha = ?2 WHERE id = ?1",

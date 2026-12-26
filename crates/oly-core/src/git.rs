@@ -39,6 +39,9 @@ pub struct Repo {
     pub dir: PathBuf,
     /// The `.git` that holds objects, branches and configuration.
     pub common: PathBuf,
+    /// The project's `.git`, whose objects a worktree uses: without it a session
+    /// does not even see its own last commit.
+    pub shared: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -230,6 +233,7 @@ impl Git {
                 root: root.to_owned(),
                 dir: git.clone(),
                 common: git,
+                shared: None,
             });
         }
         if !meta.is_file() || meta.len() > 4096 {
@@ -246,12 +250,17 @@ impl Git {
             root: root.to_owned(),
             dir,
             common,
+            shared: None,
         })
     }
 
     fn reads(repo: &Repo) -> Scope<'_> {
         Scope {
-            read: vec![&repo.root, &repo.dir, &repo.common],
+            read: [&repo.root, &repo.dir, &repo.common]
+                .into_iter()
+                .chain(&repo.shared)
+                .map(PathBuf::as_path)
+                .collect(),
             ..Scope::default()
         }
     }
@@ -423,14 +432,12 @@ impl Git {
     async fn over_folder(
         &self,
         repo: &Repo,
-        shared: Option<&Path>,
         tmp: &Path,
         args: &[&str],
     ) -> Result<String, ApiError> {
         private_dir(&tmp.join("objects")).map_err(|_| ApiError::new("internal"))?;
         let scope = || {
             let mut s = Self::reads(repo);
-            s.read.extend(shared);
             s.write.push(tmp);
             s.envs = vec![
                 ("GIT_INDEX_FILE", tmp.join("index").display().to_string()),
@@ -462,7 +469,6 @@ impl Git {
     pub async fn changes(
         &self,
         repo: &Repo,
-        shared: Option<&Path>,
         base: Option<&str>,
         tmp: &Path,
     ) -> Result<Vec<Change>, ApiError> {
@@ -478,7 +484,7 @@ impl Git {
             &base,
             "--",
         ];
-        let out = self.over_folder(repo, shared, tmp, &args).await?;
+        let out = self.over_folder(repo, tmp, &args).await?;
         Ok(parse_changes(&out))
     }
 
@@ -496,7 +502,6 @@ impl Git {
     pub async fn diff(
         &self,
         repo: &Repo,
-        shared: Option<&Path>,
         base: Option<&str>,
         change: &Change,
         tmp: &Path,
@@ -513,7 +518,7 @@ impl Git {
         ];
         args.extend(change.old_path.as_deref());
         args.push(&change.path);
-        let out = self.over_folder(repo, shared, tmp, &args).await?;
+        let out = self.over_folder(repo, tmp, &args).await?;
         // Up to the first hunk it is only the header git repeats from the list.
         let body = match out.find("\n@@") {
             Some(at) => &out[at + 1..],
@@ -526,14 +531,11 @@ impl Git {
     pub async fn commits(
         &self,
         repo: &Repo,
-        shared: Option<&Path>,
         base: &str,
     ) -> Result<Vec<Commit>, ApiError> {
-        let mut scope = Self::reads(repo);
-        scope.read.extend(shared);
         let range = format!("{base}..HEAD");
         let args = ["log", MAX_COMMITS, "--format=%H %s", &range, "--"];
-        let out = self.run(&repo.root, &args, scope).await?;
+        let out = self.run(&repo.root, &args, Self::reads(repo)).await?;
         Ok(out
             .lines()
             .filter_map(|l| l.split_once(' '))
@@ -550,20 +552,13 @@ impl Git {
     pub async fn publish(
         &self,
         project: &Repo,
-        session: &Path,
+        session: &Repo,
         branch: &str,
         last: Option<&str>,
     ) -> Result<Option<Published>, ApiError> {
         let name = format!("refs/heads/{branch}");
-        let inside = Repo {
-            root: session.to_owned(),
-            dir: session.join(".git"),
-            common: session.join(".git"),
-        };
-        let mut scope = Self::reads(&inside);
-        scope.read.push(&project.common);
         let args = ["rev-parse", "--verify", "--quiet", &name];
-        let r = self.try_run(session, &args, scope).await?;
+        let r = self.try_run(&session.root, &args, Self::reads(session)).await?;
         if r.ended != Ended::Exited(0) {
             return Ok(None); // the agent deleted or renamed it
         }
@@ -576,7 +571,7 @@ impl Git {
             return Ok(Some(Published::Moved));
         }
         let mut scope = Self::reads(project);
-        scope.read.push(session);
+        scope.read.push(&session.root);
         scope.write.push(&project.common);
         let refspec = format!("+{name}:{name}");
         let args = [
@@ -586,7 +581,7 @@ impl Git {
             "--no-write-fetch-head",
             "--no-recurse-submodules",
             "--",
-            text(session)?,
+            text(&session.root)?,
             &refspec,
         ];
         let r = self.try_run(&project.root, &args, scope).await?;

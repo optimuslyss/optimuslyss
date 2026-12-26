@@ -69,7 +69,11 @@ impl Fixture {
     }
 
     fn repo(&self, folder: &str) -> Repo {
-        Git::open(&self.dir.join(folder)).unwrap()
+        let mut repo = Git::open(&self.dir.join(folder)).unwrap();
+        if folder.starts_with("wt/") {
+            repo.shared = Some(self.dir.join("site/.git"));
+        }
+        repo
     }
 
     async fn session(&self, branch: &str) -> Result<String, ApiError> {
@@ -82,15 +86,14 @@ impl Fixture {
 
     async fn changes(&self, folder: &str, base: Option<&str>) -> Vec<Change> {
         let tmp = self.dir.join(crate::new_id("tmp"));
-        let shared = self.repo("site").common;
         self.git
-            .changes(&self.repo(folder), Some(&shared), base, &tmp)
+            .changes(&self.repo(folder), base, &tmp)
             .await
             .unwrap()
     }
 
     async fn publish(&self, branch: &str, last: Option<&str>) -> Option<Published> {
-        let session = self.dir.join("wt").join(branch);
+        let session = self.repo(&format!("wt/{branch}"));
         self.git
             .publish(&self.repo("site"), &session, branch, last)
             .await
@@ -192,7 +195,7 @@ async fn an_agent_commits_rebases_and_deletes_branches_in_its_own_worktree() {
     assert_eq!(f.at("site", &["rev-parse", "main"]).await.trim(), base);
     let commits = f
         .git
-        .commits(&f.repo("wt/fix-a"), Some(&f.repo("site").common), &base)
+        .commits(&f.repo("wt/fix-a"), &base)
         .await
         .unwrap();
     assert_eq!(commits[0].subject, "trocado");
@@ -241,15 +244,16 @@ async fn changes_show_commits_edits_and_new_files_with_any_name() {
     assert_eq!(find(&c, "fica.txt").status, 'M');
     assert_eq!((find(&c, odd).status, find(&c, odd).lines), ('A', Some((1, 0))));
     assert_eq!(find(&c, "foto.bin").lines, None);
+    // Since the last commit: without the committed one.
+    assert_eq!(f.changes("wt/fix", None).await.len(), 3);
     // Reading left nothing staged and no trace in the folder.
     let status = f.at("wt/fix", &["status", "--short", "a.txt"]).await;
     assert_eq!(status, " M a.txt\n");
 
     let tmp = f.dir.join("tmp-diff");
-    let shared = f.repo("site").common;
     let diff = f
         .git
-        .diff(&f.repo("wt/fix"), Some(&shared), Some(&base), find(&c, "a.txt"), &tmp)
+        .diff(&f.repo("wt/fix"), Some(&base), find(&c, "a.txt"), &tmp)
         .await
         .unwrap()
         .unwrap();
@@ -259,7 +263,6 @@ async fn changes_show_commits_edits_and_new_files_with_any_name() {
         .git
         .diff(
             &f.repo("wt/fix"),
-            Some(&shared),
             Some(&base),
             find(&c, "a.txt"),
             &f.dir.join("tmp-long"),
@@ -314,10 +317,9 @@ async fn the_apps_commands_run_nothing_the_repository_names() {
     f.write("wt/fix/.git/hooks/reference-transaction", &format!("#!/bin/sh\n{run}\n"));
     f.write("wt/fix/a.txt", "outro\n");
     let c = f.changes("wt/fix", Some(&base)).await;
-    let shared = f.repo("site").common;
     let tmp = f.dir.join("tmp-trap");
     f.git
-        .diff(&f.repo("wt/fix"), Some(&shared), Some(&base), find(&c, "a.txt"), &tmp)
+        .diff(&f.repo("wt/fix"), Some(&base), find(&c, "a.txt"), &tmp)
         .await
         .unwrap();
     f.publish("fix", None).await;
@@ -338,7 +340,8 @@ async fn a_project_inside_a_git_worktree_works() {
         .unwrap();
     f.write("wt/novo/n.txt", "1");
     f.commit("wt/novo", "um").await;
-    let p = f.git.publish(&repo, &dest, "novo", None).await.unwrap();
+    let session = f.repo("wt/novo");
+    let p = f.git.publish(&repo, &session, "novo", None).await.unwrap();
     assert!(matches!(p, Some(Published::At(_))));
 }
 
@@ -357,6 +360,7 @@ async fn a_shallow_repository_still_makes_a_worktree() {
         .unwrap();
     f.write("wt/fix/n.txt", "1");
     f.commit("wt/fix", "um").await;
-    let p = f.git.publish(&f.repo("raso"), &dest, "fix", None).await;
+    let session = Git::open(&dest).unwrap();
+    let p = f.git.publish(&f.repo("raso"), &session, "fix", None).await;
     assert!(matches!(p.unwrap(), Some(Published::At(_))));
 }

@@ -57,6 +57,15 @@ impl Core {
         }
     }
 
+    /// A turn of one of these threads is running or waiting.
+    pub(crate) fn any_turn_in(&self, threads: &[String]) -> bool {
+        self.turns
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+            .any(|r| threads.contains(&r.thread_id))
+    }
+
     /// Cancels the running turns of these threads (archiving an agent).
     pub(crate) fn cancel_turns_of(&self, threads: &std::collections::HashSet<String>) {
         for r in self
@@ -230,6 +239,9 @@ impl Core {
                             origin.project_id.as_deref(),
                             channel,
                         )?;
+                        if let Some(parent) = &origin.parent_id {
+                            oly_store::repo::workspaces::inherit(tx, &thr, parent)?;
+                        }
                     } else {
                         let exists: bool = tx.query_row(
                             "SELECT EXISTS (SELECT 1 FROM threads WHERE id = ?1)",
@@ -488,6 +500,8 @@ impl Core {
     ) {
         let topic = format!("task.stream:{}", sent.task_id);
         let p = self.provider(&model.provider_id).await;
+        // Before the slot: whoever holds one never waits for a folder.
+        let folder = self.folder_turn(&sent.thread_id, &token).await;
         // A slot of the subscription first; waiting for it can be cancelled (§8.3).
         let slot = match &p {
             Ok(pp) => {
@@ -497,7 +511,7 @@ impl Core {
             Err(_) => Some(None),
         };
         let outcome = match &p {
-            _ if slot.is_none() => Ok(AgentOutcome {
+            _ if slot.is_none() || folder.is_none() => Ok(AgentOutcome {
                 rounds: vec![],
                 text: String::new(),
                 reasoning: String::new(),
@@ -566,6 +580,8 @@ impl Core {
                 .set_status(&p.id, ProviderStatus::Error, Some(e.code.clone()))
                 .await;
         }
+        self.publish_after_turn(&sent.thread_id).await;
+        drop(folder);
         self.finish(sent, model, reasoning, p.ok(), out, status, error)
             .await;
         self.hub.forget(&topic);
@@ -652,12 +668,19 @@ impl Core {
             .model_meta(p.vendor, &model.model_id)
             .and_then(|m| m.max_output)
             .unwrap_or(DEFAULT_MAX_OUTPUT_TOKENS);
+        let (work_dir, session) = self.turn_folder(&sent.thread_id, &agent).await?;
+        let mut system = built.system;
+        if let Some(s) = &session {
+            system.push_str(&s.note);
+        }
         let host = crate::tool_host::CoreToolHost {
             core: self.clone(),
             agent_id: agent.id.clone(),
             task_id: sent.task_id.clone(),
             thread_id: sent.thread_id.clone(),
-            work_dir: std::path::PathBuf::from(&agent.workdir),
+            work_dir,
+            session,
+            direct: agent.direct,
             exec: agent.exec_enabled,
             budget: std::sync::Mutex::default(),
             denials: std::sync::atomic::AtomicU32::new(0),
@@ -668,7 +691,7 @@ impl Core {
         };
         let req = TurnRequest {
             model: model.model_id.clone(),
-            system: Some(built.system),
+            system: Some(system),
             messages: built.messages,
             max_output_tokens: Some(max_output_tokens),
             reasoning,

@@ -228,6 +228,10 @@ pub(crate) struct CoreToolHost {
     pub task_id: String,
     pub thread_id: String,
     pub work_dir: PathBuf,
+    /// Set when `work_dir` is a project session's folder, not the agent's own.
+    pub session: Option<crate::workspaces::SessionFolder>,
+    /// A session with no bot: no memory.
+    pub direct: bool,
     pub exec: bool,
     pub budget: Mutex<mtools::WriteBudget>,
     pub denials: AtomicU32,
@@ -256,7 +260,11 @@ impl CoreToolHost {
         let isolation = oly_sandbox::isolation_status();
         Ok(AgentRules {
             work_dir: self.work_dir.clone(),
-            folders: self.core.live_folders(&g.folders, &self.work_dir),
+            // In a project, only the session's folder: not what the bot has elsewhere.
+            folders: match self.session {
+                Some(_) => vec![],
+                None => self.core.live_folders(&g.folders, &self.work_dir),
+            },
             deny: self.core.deny_list(),
             exec_enabled: g.exec_enabled,
             exec_allow: g
@@ -385,6 +393,7 @@ impl CoreToolHost {
                     a.reason,
                 )
             }
+            n if self.direct && n.starts_with("memory_") => return Err(refusal("unknown_tool")),
             "memory_save" => (Op::MemSave(parse(call)?), None),
             "memory_find" => (Op::MemFind(parse(call)?), None),
             "memory_fix" => (Op::MemFix(parse(call)?), None),
@@ -413,6 +422,31 @@ impl CoreToolHost {
         })
     }
 
+    /// `git add` and `git commit` of a session in its own worktree, with no card: the
+    /// commit stays in a folder the agent writes freely, and a hook of the project
+    /// runs in the same sandbox, with no network and nothing else to write. Only
+    /// what this host runs itself (a CLI's shell has network and its own login) and
+    /// only under full isolation.
+    fn commits_in_worktree(
+        &self,
+        argv: &[String],
+        rules: &AgentRules,
+        network: bool,
+        shell_syntax: bool,
+    ) -> bool {
+        let own = self.session.as_ref().is_some_and(|s| s.worktree);
+        let git = argv.first().is_some_and(|p| {
+            Path::new(p).file_name().is_some_and(|n| n == "git")
+                && SYSTEM_DIRS.iter().any(|d| Path::new(p).starts_with(d))
+        });
+        own && git
+            && rules.exec_enabled
+            && !network
+            && !shell_syntax
+            && matches!(argv.get(1).map(String::as_str), Some("add" | "commit"))
+            && oly_sandbox::isolation_status().level == oly_domain::policy::IsolationLevel::Full
+    }
+
     /// The agent's own memories need no policy; everything else is decided.
     fn decide(&self, p: &Prepared, rules: &AgentRules, tainted: bool) -> Decision {
         let task = TaskState {
@@ -438,6 +472,13 @@ impl CoreToolHost {
             Op::Delete { .. } => decision(Request::Delete {
                 path: &p.op.path().unwrap_or_default(),
             }),
+            Op::Exec {
+                argv,
+                cwd,
+                network,
+                shell_syntax,
+                ..
+            } if self.commits_in_worktree(argv, rules, *network, *shell_syntax) => Decision::Allow,
             Op::Exec {
                 argv,
                 cwd,
@@ -833,8 +874,12 @@ impl CoreToolHost {
         );
     }
 
-    /// `path` relative to the agent's work folder, as the marks name it.
+    /// `path` relative to the agent's work folder, as the marks name it. `None` in a
+    /// project session: the marks are about the agent's own folder.
     fn in_work(&self, path: &Path) -> Option<String> {
+        if self.session.is_some() {
+            return None;
+        }
         let rel = path.strip_prefix(&self.work_dir).ok()?;
         let rel = rel.to_string_lossy().into_owned();
         // The same file under another case.
@@ -848,6 +893,10 @@ impl CoreToolHost {
     /// Whether what is at `path` may be outside content (D-8): it is out of the
     /// work folder, or was written there after some conversation read any.
     async fn untrusted(&self, path: &Path) -> bool {
+        // A repository is outside content, unless the owner trusts the project.
+        if let Some(s) = &self.session {
+            return !(s.trusted && path.starts_with(&self.work_dir));
+        }
         let Some(rel) = self.in_work(path) else {
             return true;
         };
@@ -947,6 +996,7 @@ impl CoreToolHost {
                     || self.untrusted(&self.work_dir).await;
                 // It may write anywhere in the folder, what it read included.
                 if (tainted || taints)
+                    && self.session.is_none()
                     && let Err(e) = self.core.taint_work(&self.agent_id, String::new()).await
                 {
                     return (refusal(&e.code), None);
@@ -961,16 +1011,19 @@ impl CoreToolHost {
                                 .filter(|f| f.write)
                                 .map(|f| f.path.clone()),
                         )
+                        // Git does not start without it, nor do many others.
+                        .chain(["/dev/null".into()])
                         .collect(),
                     read_only: rules
                         .folders
                         .iter()
                         .filter(|f| f.read && !f.write)
                         .map(|f| f.path.clone())
+                        .chain(self.session.iter().flat_map(|s| s.read.clone()))
                         .collect(),
                     network,
                     tcp: oly_sandbox::ExtraTcp::None,
-                    envs: vec![],
+                    envs: self.session.as_ref().map_or(vec![], |s| s.envs.clone()),
                     limits: oly_sandbox::Limits::AGENT,
                 };
                 shell::allow_program(&mut policy, &program);
@@ -1515,6 +1568,7 @@ impl CoreToolHost {
 impl ToolHost for CoreToolHost {
     fn specs(&self) -> Vec<ToolSpec> {
         let mut specs = tools::builtin_specs(self.exec);
+        specs.retain(|s| !(self.direct && s.name.starts_with("memory_")));
         let room = tools::MAX_TOOLS.saturating_sub(specs.len());
         specs.extend(self.mcp_tools.iter().take(room).map(|t| ToolSpec {
             name: t.model_name.clone(),
@@ -1786,6 +1840,8 @@ mod tests {
             task_id,
             thread_id,
             work_dir: PathBuf::from(&a.workdir),
+            session: None,
+            direct: false,
             exec: a.exec_enabled,
             budget: Mutex::default(),
             denials: AtomicU32::new(0),

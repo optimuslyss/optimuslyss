@@ -151,10 +151,14 @@ pub struct TurnArgs<'a> {
     pub env_zero: &'a [String],
     /// The agent may not run commands: Claude's shell tools are removed.
     pub no_shell: bool,
+    /// The folder is a repository, not the agent's own: nothing in its `.claude/`
+    /// is loaded. Its hooks would run with no permission card (they run even in a
+    /// folder Claude never trusted), and its rules could allow tools.
+    pub foreign_folder: bool,
 }
 
 /// The arguments of one stream-json turn. The user's settings are left out
-/// (`--setting-sources project,local`, Q8) and only the bridge's MCP server is
+/// (`--setting-sources project,local`, Q8; none in a repository) and only the bridge's MCP server is
 /// loaded (`--strict-mcp-config`).
 pub fn turn_args(a: &TurnArgs<'_>) -> Vec<OsString> {
     let mut v: Vec<OsString> = [
@@ -166,7 +170,7 @@ pub fn turn_args(a: &TurnArgs<'_>) -> Vec<OsString> {
         "--verbose",
         "--include-partial-messages",
         "--setting-sources",
-        "project,local",
+        if a.foreign_folder { "" } else { "project,local" },
         "--strict-mcp-config",
     ]
     .into_iter()
@@ -181,7 +185,8 @@ pub fn turn_args(a: &TurnArgs<'_>) -> Vec<OsString> {
     // policy decides (EST-04), not the CLI's own list.
     v.push("--settings".into());
     v.push(
-        json!({ "env": env, "permissions": { "ask": ["Bash"] } })
+        json!({ "env": env, "permissions": { "ask": ["Bash"] },
+                "disableAllHooks": a.foreign_folder })
             .to_string()
             .into(),
     );

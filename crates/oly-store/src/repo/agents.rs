@@ -212,6 +212,15 @@ pub fn update(conn: &Connection, id: &str, p: &AgentProfile) -> rusqlite::Result
     get(conn, id)
 }
 
+/// The default model alone.
+pub fn set_model(conn: &Connection, id: &str, m: &ModelRef) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE agents SET provider_id = ?2, model_id = ?3 WHERE id = ?1",
+        [id, &m.provider_id, &m.model_id],
+    )
+    .map(|_| ())
+}
+
 /// Archives or unarchives; archiving the last active agent is refused.
 pub fn set_archived(
     conn: &Connection,

@@ -88,7 +88,7 @@ fn home() -> Option<PathBuf> {
 }
 
 /// `path` is inside a denied path, or contains one.
-fn touches(path: &Path, deny: &[PathBuf]) -> bool {
+pub(crate) fn touches(path: &Path, deny: &[PathBuf]) -> bool {
     deny.iter()
         .any(|d| path.starts_with(d) || d.starts_with(path))
 }

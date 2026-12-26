@@ -174,6 +174,44 @@ pub fn command(program: impl AsRef<std::ffi::OsStr>) -> tokio::process::Command 
     tokio::process::Command::new(program)
 }
 
+/// Runs `program` as the owner, **outside the sandbox**, with their network,
+/// environment and logins, and waits for it. One use only: sending a finished
+/// session to GitHub (`workspace.finish`), after the owner's native confirmation.
+/// Nothing an agent wrote may be the program, an option, or a file it runs; text
+/// goes in through `stdin` or as `--name=value`.
+pub async fn run_as_owner(
+    program: &std::path::Path,
+    args: &[String],
+    cwd: &std::path::Path,
+    stdin: Option<String>,
+    timeout: std::time::Duration,
+) -> std::io::Result<std::process::Output> {
+    use std::process::Stdio;
+    use tokio::io::AsyncWriteExt;
+    let mut child = tokio::process::Command::new(program)
+        .args(args)
+        .current_dir(cwd)
+        // No terminal to answer on: fail instead of waiting.
+        .envs([
+            ("LC_ALL", "C"),
+            ("GIT_TERMINAL_PROMPT", "0"),
+            ("GH_PROMPT_DISABLED", "1"),
+            ("GH_NO_UPDATE_NOTIFIER", "1"),
+        ])
+        .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()?;
+    if let (Some(text), Some(mut pipe)) = (stdin, child.stdin.take()) {
+        // A program that does not read it still gives its own error below.
+        let _ = pipe.write_all(text.as_bytes()).await;
+    }
+    tokio::time::timeout(timeout, child.wait_with_output())
+        .await
+        .map_err(|_| std::io::Error::from(std::io::ErrorKind::TimedOut))?
+}
+
 /// What this machine gives to the processes [`spawn`] starts, for the
 /// interface (plan §4.4, A-23).
 pub fn isolation_status() -> IsolationStatus {
