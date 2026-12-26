@@ -41,6 +41,21 @@ pub fn kind(msg: &Value) -> String {
     rpc_kind(msg)
 }
 
+/// The arguments of `codex app-server`. In a repository (`foreign`), its folder is
+/// marked untrusted, so its `.codex/` (MCP servers, hooks) is not loaded: without
+/// it Codex trusts the folder of a new thread by itself and starts what is there.
+/// The whole table goes in one value; `projects."<path>".trust_level` has no effect.
+pub fn server_args(foreign: Option<&std::path::Path>) -> Vec<std::ffi::OsString> {
+    let mut args = vec!["app-server".into()];
+    if let Some(folder) = foreign {
+        // A JSON string is a valid TOML basic string.
+        let key = Value::from(folder.to_string_lossy());
+        args.push("-c".into());
+        args.push(format!("projects={{{key}={{trust_level=\"untrusted\"}}}}").into());
+    }
+    args
+}
+
 /// `thread/start` sandbox settings for the isolation we got (S-03). Codex's own
 /// sandbox is bubblewrap, which cannot run inside Landlock, so under Landlock it
 /// is turned off; auto-approval is allowed only when Landlock is `Full`.

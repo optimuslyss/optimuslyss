@@ -2,8 +2,10 @@
 //! becomes a pull request to the repository's default branch.
 //!
 //! The only commands of the app with network and the owner's logins. They run
-//! after the owner's native confirmation, from the project's repository (never
-//! from the session's, whose configuration the agent can write), with hooks off.
+//! after the owner's native confirmation, from an empty repository of the app that
+//! only borrows the project's objects ([`crate::git::Git::outbox`]): neither the
+//! session's configuration nor the project's names a program or an address. The
+//! login is the one of `gh`, which answers for GitHub alone.
 
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -70,7 +72,7 @@ impl Core {
             .await
             .map_err(|e| {
                 tracing::warn!(error = %e, "the owner's command did not finish");
-                ApiError::new("pull_request_failed").with_param("detail", e.kind().to_string())
+                ApiError::new("publish_failed").with_param("detail", e.kind().to_string())
             })
     }
 
@@ -122,19 +124,20 @@ impl Core {
         let repo = github_repo(&origin).ok_or_else(|| ApiError::new("remote_not_github"))?;
         let gh = self.gh()?;
         let args = ["auth", "status", "--hostname", "github.com"];
-        let auth = self.as_owner(&gh, &args, &project.root, None).await?;
+        let tmp = self.tmp()?;
+        let auth = self.as_owner(&gh, &args, &tmp.0, None).await?;
         if !auth.status.success() {
             return Err(ApiError::new("gh_logged_out"));
         }
-        match self.workspace_publish(&w).await? {
-            Some(Published::At(_)) => {}
+        let sha = match self.workspace_publish(&w).await? {
+            Some(Published::At(sha)) => sha,
             Some(Published::CheckedOut) => {
                 return Err(ApiError::new("branch_checked_out").with_param("branch", &branch));
             }
             Some(Published::Moved) | None => {
                 return Err(ApiError::new("branch_moved").with_param("branch", &branch));
             }
-        }
+        };
         let shown = visible(&branch);
         self.confirm(
             ("Abrir Pull Request", "Open a pull request"),
@@ -145,19 +148,34 @@ impl Core {
         )
         .await?;
 
+        let outbox = git.outbox(&project, &tmp.0).await?;
         let git = shell::resolve_program("git", Path::new("/"), &[])
             .ok_or_else(|| ApiError::new("git_not_found"))?;
-        let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
+        // Git gives this line to a shell: a path it could misread is refused.
+        let gh_path = gh.to_str().filter(|p| !p.contains(['\'', '\n']));
+        let gh_path = gh_path.ok_or_else(|| ApiError::new("gh_not_found"))?;
+        let login = format!("credential.helper=!'{gh_path}' auth git-credential");
+        let address = match self.github.get() {
+            Some(test) => format!("{test}{repo}.git"),
+            None => format!("https://github.com/{repo}.git"),
+        };
+        // The commit the owner confirmed, whatever happens to the branch meanwhile.
+        let refspec = format!("{sha}:refs/heads/{branch}");
         let args = [
             "-c",
             "core.hooksPath=/dev/null",
+            "-c",
+            "credential.helper=",
+            "-c",
+            &login,
             "push",
             "--quiet",
             "--no-follow-tags",
-            "origin",
+            "--",
+            &address,
             &refspec,
         ];
-        let push = self.as_owner(&git, &args, &project.root, None).await?;
+        let push = self.as_owner(&git, &args, &outbox, None).await?;
         if !push.status.success() {
             return Err(self.said("push_rejected", &push));
         }
@@ -167,7 +185,7 @@ impl Core {
             let args = [
                 "pr", "view", &n, "--repo", &repo, "--json", "state", "--jq", ".state",
             ];
-            let open = self.as_owner(&gh, &args, &project.root, None).await?;
+            let open = self.as_owner(&gh, &args, &tmp.0, None).await?;
             if String::from_utf8_lossy(&open.stdout).trim() == "OPEN" {
                 self.audit_project("workspace.push", &branch).await?;
                 return Ok(w);
@@ -186,7 +204,7 @@ impl Core {
             "-",
         ];
         let body = Some(body.to_owned());
-        let made = self.as_owner(&gh, &args, &project.root, body).await?;
+        let made = self.as_owner(&gh, &args, &tmp.0, body).await?;
         if !made.status.success() {
             return Err(self.said("pull_request_failed", &made));
         }

@@ -132,6 +132,7 @@ export const projectsEn: Record<ProjectsKey, string> = {
   "projset.save": "Save",
   "projset.saved": "Settings saved.",
 
+  "errors.cli_not_in_projects": "Antigravity is not allowed in projects yet: it loads plugins from the repository itself. Use another model in this session.",
   "errors.workspace_missing": "This session's folder is gone or was moved: {{path}}",
   "errors.workspace_busy": "A session is working in this folder. Wait for it to end or stop the reply.",
   "errors.workspace_has_work": "The folder has work that exists only in it: {{files}} file(s) not committed and {{commits}} commit(s) that did not reach the project.",
@@ -151,6 +152,7 @@ export const projectsEn: Record<ProjectsKey, string> = {
   "errors.gh_logged_out": "The GitHub CLI is not logged in. Run gh auth login in a terminal and try again.",
   "errors.branch_moved": "The branch {{branch}} changed in the project outside this session. Sort it out in the repository before sending.",
   "errors.branch_checked_out": "The branch {{branch}} is checked out in the project's folder. Switch branches there and try again.",
+  "errors.publish_failed": "The push could not be completed: {{detail}}",
   "errors.push_rejected": "GitHub refused the push: {{detail}}",
   "errors.pull_request_failed": "The branch was sent, but the pull request did not open: {{detail}}",
 };

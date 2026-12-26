@@ -131,6 +131,7 @@ export const projectsPt = {
   "projset.save": "Salvar",
   "projset.saved": "Configurações salvas.",
 
+  "errors.cli_not_in_projects": "O Antigravity ainda não foi liberado em projetos: ele carrega plugins do próprio repositório. Use outro modelo nesta sessão.",
   "errors.workspace_missing": "A pasta desta sessão não existe mais ou mudou de lugar: {{path}}",
   "errors.workspace_busy": "Uma sessão está trabalhando nesta pasta. Espere terminar ou pare a resposta.",
   "errors.workspace_has_work": "A pasta tem trabalho que só existe nela: {{files}} arquivo(s) sem commit e {{commits}} commit(s) que não chegaram ao projeto.",
@@ -150,6 +151,7 @@ export const projectsPt = {
   "errors.gh_logged_out": "O GitHub CLI não está conectado. Rode gh auth login num terminal e tente de novo.",
   "errors.branch_moved": "O branch {{branch}} mudou no projeto por fora desta sessão. Resolva isso no repositório antes de enviar.",
   "errors.branch_checked_out": "O branch {{branch}} está aberto na pasta do projeto. Troque de branch lá e tente de novo.",
+  "errors.publish_failed": "Não foi possível concluir o envio: {{detail}}",
   "errors.push_rejected": "O GitHub recusou o envio: {{detail}}",
   "errors.pull_request_failed": "O branch foi enviado, mas o Pull Request não abriu: {{detail}}",
 } as const;

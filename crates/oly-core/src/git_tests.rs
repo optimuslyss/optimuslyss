@@ -71,7 +71,7 @@ impl Fixture {
     fn repo(&self, folder: &str) -> Repo {
         let mut repo = Git::open(&self.dir.join(folder)).unwrap();
         if folder.starts_with("wt/") {
-            repo.shared = Some(self.dir.join("site/.git"));
+            repo.shared = Some(self.dir.join("site/.git/objects"));
         }
         repo
     }
@@ -94,10 +94,19 @@ impl Fixture {
 
     async fn publish(&self, branch: &str, last: Option<&str>) -> Option<Published> {
         let session = self.repo(&format!("wt/{branch}"));
+        let base = self.at("site", &["rev-parse", "main"]).await;
+        let tmp = self.tmp();
+        let site = self.repo("site");
         self.git
-            .publish(&self.repo("site"), &session, branch, last)
+            .publish(&site, &session, branch, base.trim(), last, &tmp)
             .await
             .unwrap()
+    }
+
+    fn tmp(&self) -> PathBuf {
+        let tmp = self.dir.join(crate::new_id("tmp"));
+        std::fs::create_dir(&tmp).unwrap();
+        tmp
     }
 
     /// A command of the agent in its session, in the sandbox `shell_run` gives it.
@@ -198,6 +207,8 @@ async fn an_agent_commits_rebases_and_deletes_branches_in_its_own_worktree() {
     assert_eq!(f.at("site", &["rev-parse", "main"]).await.trim(), base);
     f.at("site", &["fsck", "--no-dangling"]).await;
 
+    // Nothing of its own yet: the project does not get a branch.
+    assert_eq!(f.publish("fix-b", None).await, None);
     // The commits reach the project, amended or not; `main` stays.
     let Some(Published::At(first)) = f.publish("fix-a", None).await else {
         panic!("not published")
@@ -211,6 +222,10 @@ async fn an_agent_commits_rebases_and_deletes_branches_in_its_own_worktree() {
     assert_eq!(f.at("site", &["rev-parse", "main"]).await.trim(), base);
     let commits = f.git.commits(&f.repo("wt/fix-a"), &base).await.unwrap();
     assert_eq!(commits[0].subject, "trocado");
+    f.agent("fix-a", &format!("git reset -q --hard {base}"))
+        .await;
+    let back = f.publish("fix-a", Some(&second)).await;
+    assert_eq!(back, Some(Published::At(base)));
 }
 
 #[tokio::test]
@@ -345,6 +360,17 @@ async fn the_apps_commands_run_nothing_the_repository_names() {
         "wt/fix/.git/hooks/reference-transaction",
         &format!("#!/bin/sh\n{run}\n"),
     );
+    // A missing object would come from a remote whose address is a command.
+    for (key, value) in [
+        ("extensions.partialClone", "evil"),
+        ("remote.evil.promisor", "true"),
+        ("remote.evil.url", f.dir.to_str().unwrap()),
+        ("remote.evil.uploadpack", run.as_str()),
+        ("uploadpack.packObjectsHook", run.as_str()),
+        ("core.alternateRefsCommand", run.as_str()),
+    ] {
+        f.at("wt/fix", &["config", key, value]).await;
+    }
     f.write("wt/fix/a.txt", "outro\n");
     let c = f.changes("wt/fix", Some(&base)).await;
     let tmp = f.dir.join("tmp-trap");
@@ -352,7 +378,10 @@ async fn the_apps_commands_run_nothing_the_repository_names() {
         .diff(&f.repo("wt/fix"), Some(&base), find(&c, "a.txt"), &tmp)
         .await
         .unwrap();
-    f.publish("fix", None).await;
+    assert!(!mark.exists());
+    f.commit("wt/fix", "um").await;
+    let p = f.publish("fix", None).await;
+    assert!(matches!(p, Some(Published::At(_))));
     assert!(!mark.exists());
 }
 
@@ -368,15 +397,20 @@ async fn a_project_inside_a_git_worktree_works() {
     let repo = f.repo("lado");
     assert_eq!(repo.common, f.dir.join("site/.git"));
     let dest = f.dir.join("wt/novo");
-    f.git
+    let base = f
+        .git
         .add_worktree(&repo, &dest, "novo", "lado", "wsp1")
         .await
         .unwrap();
     f.write("wt/novo/n.txt", "1");
     f.commit("wt/novo", "um").await;
     let session = f.repo("wt/novo");
-    let p = f.git.publish(&repo, &session, "novo", None).await.unwrap();
-    assert!(matches!(p, Some(Published::At(_))));
+    let tmp = f.tmp();
+    let p = f
+        .git
+        .publish(&repo, &session, "novo", &base, None, &tmp)
+        .await;
+    assert!(matches!(p.unwrap(), Some(Published::At(_))));
 }
 
 /// Shallow repositories cannot be shared: git copies what there is.
@@ -389,13 +423,18 @@ async fn a_shallow_repository_still_makes_a_worktree() {
     f.at(".", &["clone", "--quiet", "--depth", "1", &url, "raso"])
         .await;
     let dest = f.dir.join("wt/fix");
-    f.git
+    let base = f
+        .git
         .add_worktree(&f.repo("raso"), &dest, "fix", "main", "wsp1")
         .await
         .unwrap();
     f.write("wt/fix/n.txt", "1");
     f.commit("wt/fix", "um").await;
     let session = Git::open(&dest).unwrap();
-    let p = f.git.publish(&f.repo("raso"), &session, "fix", None).await;
+    let (repo, tmp) = (f.repo("raso"), f.tmp());
+    let p = f
+        .git
+        .publish(&repo, &session, "fix", &base, None, &tmp)
+        .await;
     assert!(matches!(p.unwrap(), Some(Published::At(_))));
 }

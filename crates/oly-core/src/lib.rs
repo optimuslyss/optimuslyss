@@ -153,6 +153,8 @@ pub struct Core {
     pub(crate) worktrees: std::sync::OnceLock<PathBuf>,
     /// `gh`, looked up in the `PATH` unless a test says otherwise.
     pub(crate) gh: std::sync::OnceLock<PathBuf>,
+    /// Where pushes go in tests, instead of `https://github.com/`.
+    pub(crate) github: std::sync::OnceLock<String>,
     /// One delegated task at a time per shared folder, by workspace.
     pub(crate) folder_turns: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
 }
@@ -220,6 +222,7 @@ impl Core {
             logins: Mutex::default(),
             worktrees: std::sync::OnceLock::new(),
             gh: std::sync::OnceLock::new(),
+            github: std::sync::OnceLock::new(),
             folder_turns: Mutex::default(),
         });
         let _ = core.mcp.set(mcp::manager(Arc::downgrade(&core)));

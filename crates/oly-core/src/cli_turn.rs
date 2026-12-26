@@ -391,6 +391,10 @@ impl Core {
             .await?;
         let mut built = oly_agents::context::build(&inputs);
         let (work, session_folder) = self.turn_folder(&sent.thread_id, &agent).await?;
+        // It loads plugins from the repository, and no way to stop it was verified.
+        if session_folder.is_some() && p.vendor == Vendor::Antigravity {
+            return Err(ApiError::new("cli_not_in_projects"));
+        }
         if let Some(s) = &session_folder {
             built.system.push_str(&s.note);
         }
@@ -459,6 +463,10 @@ impl Core {
         ]);
         match p.vendor {
             Vendor::ClaudeCode => envs.push(("CLAUDE_CODE_TMPDIR".to_owned(), tmp_s)),
+            // Its `opencode.json` and `.opencode/` plugins run with no card.
+            Vendor::Opencode if session_folder.is_some() => {
+                envs.push(("OPENCODE_DISABLE_PROJECT_CONFIG".into(), "1".into()));
+            }
             Vendor::Opencode | Vendor::Antigravity => {}
             _ => {
                 // The app's own CODEX_HOME (Q10): the owner's ~/.codex stays out.
@@ -624,7 +632,7 @@ impl Core {
     ) -> Result<(Collect, RunEnd), ApiError> {
         let proc = CliProcess {
             exe: t.exe.clone(),
-            args: vec!["app-server".into()],
+            args: codex::server_args(t.project.then_some(t.work.as_path())),
             cwd: t.work.clone(),
             policy: t.policy.clone(),
             stdin_lines: vec![],

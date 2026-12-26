@@ -39,8 +39,8 @@ pub struct Repo {
     pub dir: PathBuf,
     /// The `.git` that holds objects, branches and configuration.
     pub common: PathBuf,
-    /// The project's `.git`, whose objects a worktree uses: without it a session
-    /// does not even see its own last commit.
+    /// The project's objects, which a worktree uses: without them a session does not
+    /// even see its own last commit.
     pub shared: Option<PathBuf>,
 }
 
@@ -166,6 +166,8 @@ impl Git {
             ("GIT_CONFIG_NOSYSTEM", "1"),
             ("GIT_TERMINAL_PROMPT", "0"),
             ("GIT_OPTIONAL_LOCKS", "0"),
+            // Never fetches a missing object from a remote a repository names.
+            ("GIT_NO_LAZY_FETCH", "1"),
         ]
         .map(|(k, v)| (k.to_owned(), v.to_owned()))
         .into();
@@ -556,13 +558,19 @@ impl Git {
 
     /// Brings the session's branch to the project's repository. Overwrites it only
     /// where the app itself left it (`last`), so an amend or a rebase of the agent
-    /// goes through and a commit of the owner is never lost.
+    /// goes through and a commit of the owner is never lost. `None`: nothing to bring.
+    ///
+    /// In two steps, through a file in `tmp`: git reads the session (whose
+    /// configuration is the agent's) where the project cannot be written, and writes
+    /// the project without reading the session.
     pub async fn publish(
         &self,
         project: &Repo,
         session: &Repo,
         branch: &str,
+        base: &str,
         last: Option<&str>,
+        tmp: &Path,
     ) -> Result<Option<Published>, ApiError> {
         let name = format!("refs/heads/{branch}");
         let args = ["rev-parse", "--verify", "--quiet", &name];
@@ -573,6 +581,9 @@ impl Git {
             return Ok(None); // the agent deleted or renamed it
         }
         let new = r.stdout.trim().to_owned();
+        if new == base && last.is_none() {
+            return Ok(None);
+        }
         let now = self.commit_of(project, &name).await?;
         if now.as_deref() == Some(&new) {
             return Ok(Some(Published::At(new)));
@@ -580,8 +591,18 @@ impl Git {
         if now.as_deref() != last {
             return Ok(Some(Published::Moved));
         }
+        let file = tmp.join("branch.bundle");
+        let mut scope = Self::reads(session);
+        scope.write.push(tmp);
+        let not_base = format!("^{base}");
+        let mut args = vec!["bundle", "create", "--quiet", text(&file)?, &name];
+        // Back at the base after all: a bundle cannot be empty, so it takes it all.
+        if new != base {
+            args.push(&not_base);
+        }
+        self.run(&session.root, &args, scope).await?;
         let mut scope = Self::reads(project);
-        scope.read.push(&session.root);
+        scope.read.push(&file);
         scope.write.push(&project.common);
         let refspec = format!("+{name}:{name}");
         let args = [
@@ -591,7 +612,7 @@ impl Git {
             "--no-write-fetch-head",
             "--no-recurse-submodules",
             "--",
-            text(&session.root)?,
+            text(&file)?,
             &refspec,
         ];
         let r = self.try_run(&project.root, &args, scope).await?;
@@ -603,6 +624,22 @@ impl Git {
             return Err(failed(&r));
         }
         Ok(Some(Published::At(new)))
+    }
+
+    /// A bare repository in `tmp` that only borrows the project's objects: what the
+    /// owner's login pushes from, so no configuration of the project takes part.
+    pub async fn outbox(&self, project: &Repo, tmp: &Path) -> Result<PathBuf, ApiError> {
+        let dir = tmp.join("outbox.git");
+        let args = ["init", "--quiet", "--bare", "--", text(&dir)?];
+        let scope = Scope {
+            write: vec![tmp],
+            ..Scope::default()
+        };
+        self.run(tmp, &args, scope).await?;
+        let objects = format!("{}\n", text(&project.common.join("objects"))?);
+        std::fs::write(dir.join("objects").join("info").join("alternates"), objects)
+            .map_err(|_| ApiError::new("internal"))?;
+        Ok(dir)
     }
 }
 

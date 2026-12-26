@@ -91,7 +91,7 @@ pub struct AccessView {
 }
 
 /// A temporary folder of the app, removed when it goes out of scope.
-struct Tmp(PathBuf);
+pub(crate) struct Tmp(pub PathBuf);
 
 impl Drop for Tmp {
     fn drop(&mut self) {
@@ -548,7 +548,7 @@ impl Core {
             if repo.dir != path.join(".git") {
                 return Err(ApiError::new("not_a_repository"));
             }
-            repo.shared = Some(self.project_repo(w).await?.1.common);
+            repo.shared = Some(self.project_repo(w).await?.1.common.join("objects"));
         }
         Ok((git, repo))
     }
@@ -570,9 +570,14 @@ impl Core {
         let path = self.live_workspace(w)?;
         let (_, session) = self.session_repo(w, &path).await?;
         let (git, project) = self.project_repo(w).await?;
-        let last = w.published_sha.as_deref();
-        let done = git.publish(&project, &session, branch, last).await?;
-        // A branch with no commit of its own is not worth a mention.
+        let (base, last) = (
+            w.base_sha.as_deref().unwrap_or_default(),
+            w.published_sha.as_deref(),
+        );
+        let tmp = self.tmp()?;
+        let done = git
+            .publish(&project, &session, branch, base, last, &tmp.0)
+            .await?;
         if let Some(Published::At(sha)) = &done
             && Some(sha.as_str()) != last
         {
@@ -630,7 +635,7 @@ impl Core {
         }
     }
 
-    fn tmp(&self) -> Result<Tmp, ApiError> {
+    pub(crate) fn tmp(&self) -> Result<Tmp, ApiError> {
         let dir = self.data_dir.join("git").join(new_id("tmp"));
         private_dir(&dir).map_err(|_| ApiError::new("internal"))?;
         Ok(Tmp(dir))

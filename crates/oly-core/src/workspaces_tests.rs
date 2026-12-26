@@ -524,14 +524,21 @@ async fn finishing_a_worktree_opens_one_pull_request() {
         finish("Título").await.unwrap_err().code,
         "remote_not_github"
     );
-    let bare = s.dir.join("remoto.git");
+    let bare = s.dir.join("remoto/dona/site.git");
+    std::fs::create_dir_all(&bare).unwrap();
+    let github = format!("{}/remoto/", s.dir.display());
+    s.core().github.set(github).unwrap();
+    // The project's own configuration has no say in where it goes, nor runs anything.
     owner(
         &site,
         &format!(
-            "git init -q --bare {0}
+            "git init -q --bare {}
              git remote set-url origin https://github.com/dona/site.git
-             git config url.{0}.pushInsteadOf https://github.com/dona/site.git",
-            bare.display()
+             git config url.{1}/desvio/.insteadOf {1}/remoto/
+             git config core.sshCommand 'touch {1}/RODOU'
+             git config credential.helper '!touch {1}/RODOU'",
+            bare.display(),
+            s.dir.display()
         ),
     )
     .await;

@@ -196,3 +196,48 @@ fn rpc_error(err: &Value) -> AgentEvent {
         message: text_at(err, "/message"),
     })
 }
+
+#[cfg(test)]
+mod foreign_folder_tests {
+    use super::{claude, codex};
+    use std::path::Path;
+
+    /// Checked against the real CLIs with `scripts/cli-trap.py`; here, that the
+    /// arguments it proved are the ones a project session uses, and only it.
+    #[test]
+    fn a_repository_configures_neither_claude_nor_codex() {
+        let args = |foreign_folder| {
+            let a = claude::TurnArgs {
+                system: "",
+                model: None,
+                resume: None,
+                bridge_url: None,
+                env_zero: &[],
+                no_shell: false,
+                foreign_folder,
+            };
+            let args: Vec<String> = claude::turn_args(&a)
+                .into_iter()
+                .map(|x| x.into_string().unwrap())
+                .collect();
+            let after = |k: &str| args[args.iter().position(|x| x == k).unwrap() + 1].clone();
+            let settings: serde_json::Value = serde_json::from_str(&after("--settings")).unwrap();
+            (
+                after("--setting-sources"),
+                settings["disableAllHooks"] == true,
+            )
+        };
+        assert_eq!(args(true), (String::new(), true));
+        assert_eq!(args(false), ("project,local".into(), false));
+
+        assert_eq!(codex::server_args(None), ["app-server"]);
+        assert_eq!(
+            codex::server_args(Some(Path::new("/home/u/a \"b\""))),
+            [
+                "app-server",
+                "-c",
+                r#"projects={"/home/u/a \"b\""={trust_level="untrusted"}}"#
+            ]
+        );
+    }
+}
