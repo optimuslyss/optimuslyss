@@ -40,7 +40,8 @@ function eyeShape(h: number, lid: number) {
 /**
  * The eyes of a built-in avatar (design M3 4.3): drawn over the painted solid, so they stay white
  * with any colour. Blinks and glances come from one shared timer and short transitions: nothing
- * runs between them, and nothing moves with reduced motion or in a hidden window.
+ * runs between them, and nothing moves with reduced motion, in a hidden window or after a minute
+ * without input.
  */
 export function BotEyes({ id, mood = "idle", small }: { id: string; mood?: Mood; small?: boolean }) {
   useEffect(keepAlive, []);
@@ -76,21 +77,36 @@ export function BotEyes({ id, mood = "idle", small }: { id: string; mood?: Mood;
 /** How many `data-look` directions index.css has. */
 export const GLANCES = 6;
 
+/** With nobody at the app the eyes rest: WebKitGTK keeps about 1 MiB a minute while they move (SRS §12.2). */
+const REST_AFTER_MS = 60_000;
+const INPUT = ["pointermove", "pointerdown", "keydown", "wheel"] as const;
+
 let mounted = 0;
+let lastInput = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 
 /** One timer for every avatar on screen: now and then, one of them blinks or looks around. */
 function keepAlive() {
-  mounted++;
-  timer ??= setTimeout(tick, 1200);
+  if (!mounted++) {
+    for (const type of INPUT) addEventListener(type, wake, { passive: true });
+    wake();
+  }
   return () => {
     if (--mounted) return;
+    for (const type of INPUT) removeEventListener(type, wake);
     clearTimeout(timer);
     timer = undefined;
   };
 }
 
+function wake() {
+  lastInput = Date.now();
+  timer ??= setTimeout(tick, 1200);
+}
+
 function tick() {
+  timer = undefined;
+  if (Date.now() - lastInput > REST_AFTER_MS) return; // the next input wakes them
   timer = setTimeout(tick, 700 + Math.random() * 1300);
   if (document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const all = document.querySelectorAll<SVGElement>(".bot-eyes:not([data-mood='asleep'])");
