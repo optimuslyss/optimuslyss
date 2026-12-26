@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expectAccessible, ready, renderApp } from "../../test/render";
 import { oneGrapheme } from "./AvatarPicker";
@@ -104,6 +104,31 @@ describe("agents: list, create, archive (design 5.1–5.3)", () => {
 });
 
 describe("agents: profile and avatar (5.4, 5.4.1, 5.12)", () => {
+  it("Back with unsaved changes asks too, and Cancelar keeps what was typed", async () => {
+    // Stands for the router's listener, there before the page's: a held change must not reach it. (In
+    // a browser React leaves the page between the two; jsdom does not, so the lost text would not show.)
+    const heard = vi.fn();
+    addEventListener("hashchange", heard);
+    const { user } = renderApp({ route: "/costs" });
+    await ready();
+    location.hash = "#/agents/agt_revisora/profile";
+    const role = await screen.findByRole("textbox", { name: "Papel" });
+    await user.type(role, " sênior");
+    heard.mockClear();
+    history.back();
+    const ask = await screen.findByRole("alertdialog", { name: "Salvar as alterações?" });
+    expect(location.hash).toBe("#/agents/agt_revisora/profile");
+    expect(heard).not.toHaveBeenCalled();
+    await user.click(within(ask).getByRole("button", { name: "Cancelar" }));
+    expect(screen.getByRole("textbox", { name: "Papel" })).toHaveProperty("value", "Revisora de código sênior");
+    // Back still works, and leaving for good goes where it was going.
+    history.back();
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Descartar" }));
+    await waitFor(() => expect(location.hash).toBe("#/costs"));
+    expect(await screen.findByRole("heading", { level: 1, name: "Custos" })).toBeTruthy();
+    removeEventListener("hashchange", heard);
+  });
+
   it("Ctrl+S saves; leaving with changes asks, with Cancelar focused, and Descartar goes on", async () => {
     const { user, mock } = renderApp({ route: "/agents/agt_revisora/profile" });
     await ready();

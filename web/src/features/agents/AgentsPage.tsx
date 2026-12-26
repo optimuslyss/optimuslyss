@@ -210,22 +210,24 @@ function AgentDetail({ agent, tab, q }: { agent: Agent; tab: AgentTab; q?: strin
     blockNavigation(hold);
     document.addEventListener("click", onClick, true);
     let current = location.hash;
-    const onHash = () => {
+    // On capture, before the router's own listener: once it hears of the change, this page and the text in it are gone.
+    const onHash = (e: HashChangeEvent) => {
       if (guard.current?.dirty && location.hash !== current) {
         const target = location.hash;
-        history.replaceState(null, "", current);
+        e.stopImmediatePropagation();
+        history.pushState(null, "", current); // the entry Back went to stays, so Back works again
         setLeaving(target);
       } else current = location.hash;
     };
     const onUnload = (e: BeforeUnloadEvent) => {
       if (guard.current?.dirty) e.preventDefault();
     };
-    addEventListener("hashchange", onHash);
+    addEventListener("hashchange", onHash, true);
     addEventListener("beforeunload", onUnload);
     return () => {
       blockNavigation(undefined);
       document.removeEventListener("click", onClick, true);
-      removeEventListener("hashchange", onHash);
+      removeEventListener("hashchange", onHash, true);
       removeEventListener("beforeunload", onUnload);
     };
   }, []);
