@@ -24,6 +24,11 @@ updates:
     groups:
       cargo:
         patterns: ["*"]
+    ignore:
+      # Must stay on the version rmcp builds its SSE types with (0.2 for rmcp 3.16):
+      # another one gives two incompatible `Sse` types. Move it with rmcp.
+      - dependency-name: sse-stream
+        versions: [">=0.3"]
 
   # pnpm lockfiles are handled by the npm ecosystem.
   - package-ecosystem: npm
