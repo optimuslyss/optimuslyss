@@ -17,7 +17,7 @@ use oly_secrets::{Redactor, StreamRedactor};
 use tokio_util::sync::CancellationToken;
 
 mod agent;
-pub use agent::{AgentEnd, AgentOutcome, run_agent};
+pub use agent::{AgentEnd, AgentOutcome, run_agent, tool_step};
 
 /// A batch opens with its first delta and goes out this long after (SRS §12.2: 16–33 ms).
 pub const BATCH_WINDOW: Duration = Duration::from_millis(16);

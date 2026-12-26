@@ -13,14 +13,13 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use futures_util::future::{BoxFuture, join_all};
+use oly_agents::native::tool_step;
 use oly_agents::tools::{
     self, Provenance, ToolCall, ToolHost, ToolOutput, ToolSpec, TurnFlags, fs, memory as mtools,
     shell,
 };
 use oly_domain::ApiError;
-use oly_domain::events::{
-    EventData, StreamBatch, StreamDelta, StreamKind, ToolKind, ToolStatus, ToolStep,
-};
+use oly_domain::events::{EventData, StreamBatch, StreamDelta, StreamKind, ToolStatus, ToolStep};
 use oly_domain::policy::{
     Approval, ApprovalAction, ApprovalItem, ApprovalItemKind, ApprovalStatus, RiskLevel, RiskReason,
 };
@@ -202,6 +201,7 @@ fn output(
         is_error,
         provenance,
         taints,
+        info: Default::default(),
     }
 }
 
@@ -596,29 +596,9 @@ impl CoreToolHost {
     }
 
     fn step(&self, call: &ToolCall, status: ToolStatus, approval_id: Option<String>) {
-        let kind = if call.name.starts_with("fs_") {
-            ToolKind::File
-        } else if call.name == "shell_run" {
-            ToolKind::Command
-        } else if call.name.starts_with("memory_") {
-            ToolKind::Memory
-        } else {
-            ToolKind::Mcp
-        };
         let step = ToolStep {
-            call_id: call.id.clone(),
-            name: call.name.clone(),
-            kind,
-            target: String::new(),
-            status,
-            input_preview: None,
-            output_preview: None,
-            output_bytes: None,
-            duration_ms: None,
-            exit_code: None,
             approval_id,
-            audit_seq: None,
-            error: None,
+            ..tool_step(&self.core.redactor, call, status, None)
         };
         self.core.hub.publish(
             &format!("task.stream:{}", self.task_id),
@@ -642,8 +622,8 @@ impl CoreToolHost {
         calls: &[ToolCall],
         asks: Vec<Ask<'_>>,
         cancel: &CancellationToken,
-    ) -> Vec<(usize, Result<Verdict, &'static str>)> {
-        let refuse = |why| asks.iter().map(|a| (a.0, Err(why))).collect();
+    ) -> Vec<(usize, Option<String>, Result<Verdict, &'static str>)> {
+        let refuse = |why| asks.iter().map(|a| (a.0, None, Err(why))).collect();
         // One round waits for all its answers, so these are the task's pending
         // requests. More than the owner can read at once: none is shown, and
         // the model may ask again for fewer (A-12).
@@ -718,7 +698,7 @@ impl CoreToolHost {
                 if resources.iter().map(|r| r.chars().count()).sum::<usize>() > CARD_TEXT_MAX {
                     return idx
                         .into_iter()
-                        .map(|i| (i, Err("request_too_long")))
+                        .map(|i| (i, None, Err("request_too_long")))
                         .collect::<Vec<_>>();
                 }
                 let approval = Approval {
@@ -784,7 +764,7 @@ impl CoreToolHost {
                         .remove(&id);
                     return idx
                         .into_iter()
-                        .map(|i| (i, Err("internal")))
+                        .map(|i| (i, None, Err("internal")))
                         .collect::<Vec<_>>();
                 }
                 for i in &idx {
@@ -826,7 +806,9 @@ impl CoreToolHost {
                         .await;
                     self.core.publish_decided(&id).await;
                 }
-                idx.into_iter().map(|i| (i, verdict)).collect::<Vec<_>>()
+                idx.into_iter()
+                    .map(|i| (i, Some(id.clone()), verdict))
+                    .collect::<Vec<_>>()
             }
         });
         let verdicts = join_all(futures).await.into_iter().flatten().collect();
@@ -1359,8 +1341,11 @@ impl CoreToolHost {
             asks.clear();
         }
         let mut approved: Vec<usize> = Vec::new();
+        // The card of each call, so its step in the chat still leads to it.
+        let mut cards: Vec<Option<String>> = vec![None; n];
         if !asks.is_empty() {
-            for (i, verdict) in self.ask(&log, calls, asks, cancel).await {
+            for (i, card, verdict) in self.ask(&log, calls, asks, cancel).await {
+                cards[i] = card;
                 match verdict {
                     Ok(Verdict::Approved) => approved.push(i),
                     Ok(Verdict::Denied) => {
@@ -1450,7 +1435,13 @@ impl CoreToolHost {
                 outs[i] = Some(refusal(&e.code));
                 continue;
             }
-            let (out, detail) = self.run(p, tainted, cancel).await;
+            let start = Instant::now();
+            let (mut out, detail) = self.run(p, tainted, cancel).await;
+            out.info.duration_ms = u32::try_from(start.elapsed().as_millis()).ok();
+            out.info.exit_code = detail
+                .as_ref()
+                .and_then(|d| d.get("exit")?.as_i64())
+                .and_then(|c| i32::try_from(c).ok());
             if p.op.has_done() {
                 let (action, kind) = p.op.action();
                 let mut row = self.audit_row(
@@ -1470,7 +1461,12 @@ impl CoreToolHost {
             outs[i] = Some(out);
         }
         outs.into_iter()
-            .map(|o| o.unwrap_or_else(|| refusal("internal")))
+            .zip(cards)
+            .map(|(o, card)| {
+                let mut o = o.unwrap_or_else(|| refusal("internal"));
+                o.info.approval_id = card;
+                o
+            })
             .collect()
     }
 }
