@@ -1691,3 +1691,130 @@ async fn compaction_summarises_the_oldest_part_and_keeps_the_rest() {
         .await;
     assert_eq!(r.unwrap_err().code, "compaction_stalled");
 }
+
+/// HUB-06 / PRJ-03: a project request goes to the coordinator, which delegates
+/// to a member, waits for its answer and reports; every step is on the
+/// project's timeline and task list.
+#[tokio::test]
+async fn a_team_delegates_waits_and_reports_inside_its_project() {
+    use crate::agents::{Icon, ProfileInput};
+    use oly_providers::ToolCall;
+    let t = TestCore::start().await;
+    let ev = subscribe(&t.core);
+    let pid = local(&t).await;
+    let c = &t.core;
+    let input = |name: &str| ProfileInput {
+        name: name.into(),
+        role: None,
+        description: None,
+        icon: Icon::Emoji {
+            value: "🦊".into()
+        },
+        model: Some(model(&pid, "llama3.2:3b")),
+        reasoning: None,
+        memory_budget_tokens: None,
+    };
+    let coord = c.agent_create(input("Arquiteto")).await.unwrap();
+    let member = c.agent_create(input("Revisor")).await.unwrap();
+    let dir = temp_dir();
+    std::fs::create_dir_all(&dir).unwrap();
+    let project = c
+        .project_create("Site".into(), None, dir.to_string_lossy().into_owned())
+        .await
+        .unwrap();
+    let prj = project.row.id.clone();
+    c.project_agents_set(&prj, vec![coord.id.clone(), member.id.clone()])
+        .await
+        .unwrap();
+    // Two bots and no team: the request needs a team.
+    assert_eq!(
+        c.project_request(&prj, "x".into()).await.unwrap_err().code,
+        "project_needs_team"
+    );
+    let e = c
+        .team_set(
+            &prj,
+            "Equipe".into(),
+            coord.id.clone(),
+            vec![(coord.id.clone(), None)],
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, "invalid_params", "the coordinator is not a member");
+    c.team_set(
+        &prj,
+        "Equipe".into(),
+        coord.id.clone(),
+        vec![(member.id.clone(), Some("revisor".into()))],
+    )
+    .await
+    .unwrap();
+    let call = |id: &str, name: &str, input: serde_json::Value| {
+        Step::Event(ProviderEvent::ToolCall(ToolCall {
+            id: id.into(),
+            name: name.into(),
+            input: Ok(input),
+            state: None,
+        }))
+    };
+    // Coordinator, round 1: delegate and wait for it in the same round.
+    t.connector.push_turn(vec![
+        call(
+            "c1",
+            "team_delegate",
+            serde_json::json!({"member": "revisor", "instructions": "Revise o texto"}),
+        ),
+        call("c2", "team_wait", serde_json::json!({})),
+        Step::Event(ProviderEvent::Finish(FinishReason::ToolUse)),
+    ]);
+    // The member's turn.
+    t.connector.push_turn(vec![
+        text("Revisado: tudo certo."),
+        Step::Event(ProviderEvent::Finish(FinishReason::EndTurn)),
+    ]);
+    // Coordinator, round 2: report; round 3: answer.
+    t.connector.push_turn(vec![
+        call(
+            "c3",
+            "team_report",
+            serde_json::json!({"summary": "Texto revisado pela equipe."}),
+        ),
+        Step::Event(ProviderEvent::Finish(FinishReason::ToolUse)),
+    ]);
+    t.connector.push_turn(vec![
+        text("Pronto."),
+        Step::Event(ProviderEvent::Finish(FinishReason::EndTurn)),
+    ]);
+    let sent = c
+        .project_request(&prj, "Revise o site".into())
+        .await
+        .unwrap();
+    let up = finished(&ev, &sent.task_id).await;
+    assert_eq!(up.status, TaskStatus::Done, "{:?}", up.error);
+    let reqs = t.connector.requests();
+    // The coordinator saw the member's answer as data from the team.
+    assert!(
+        reqs.iter()
+            .any(|r| format!("{:?}", r.messages).contains("Revisado: tudo certo.")),
+        "the wait result went back to the coordinator"
+    );
+    assert!(reqs[0].tools.iter().any(|s| s.name == "team_delegate"));
+    let tasks = c.task_list(&prj).await.unwrap();
+    assert_eq!(tasks.len(), 2);
+    let child = tasks.iter().find(|x| x.depth == 1).unwrap();
+    let root = tasks.iter().find(|x| x.depth == 0).unwrap();
+    assert_eq!(child.parent_id.as_deref(), Some(root.id.as_str()));
+    assert_eq!(
+        (child.agent_id.as_str(), child.status),
+        (member.id.as_str(), TaskStatus::Done)
+    );
+    assert_eq!(root.result.as_deref(), Some("Texto revisado pela equipe."));
+    let (timeline, _) = c.project_timeline(&prj, None, None, 50).await.unwrap();
+    let kinds: Vec<&str> = timeline.iter().rev().map(|e| e.kind.as_str()).collect();
+    for k in ["task.started", "delegation", "report", "task.done"] {
+        assert!(kinds.contains(&k), "{kinds:?}");
+    }
+    // The member is not a coordinator: it gets no team tools.
+    assert!(!reqs[1].tools.iter().any(|s| s.name.starts_with("team_")));
+    let _ = std::fs::remove_dir_all(dir);
+}

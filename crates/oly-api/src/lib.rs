@@ -276,6 +276,11 @@ catalog! {
         "project.get" => project_get(ProjectRef) -> Project;
         "project.list" => project_list(Empty) -> ProjectList;
         "project.agents_set" => project_agents_set(ProjectAgentsSetParams) -> Project;
+        "project.request" => project_request(ProjectRequestParams) -> ChatSent;
+        "project.timeline" => project_timeline(TimelineParams) -> TimelinePage;
+        "team.get" => team_get(ProjectRef) -> TeamView;
+        "team.set" => team_set(TeamSetParams) -> TeamView;
+        "task.list" => task_list(TaskListParams) -> TaskList;
     }
     streams {
         "app.subscribe" => app_subscribe(SubscribeParams) -> Subscription;

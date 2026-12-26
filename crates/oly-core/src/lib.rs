@@ -30,6 +30,7 @@ pub mod grants;
 pub mod mcp;
 pub mod memory;
 pub mod projects;
+pub mod teams;
 // Never in a release build: tests (`test-util`) and the dev demo only.
 #[cfg(any(debug_assertions, test, feature = "test-util"))]
 pub mod fake;

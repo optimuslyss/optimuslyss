@@ -14,6 +14,10 @@ pub struct ApprovalListParams {
     /// `pending` for the badge, the window title and `Ctrl+Shift+A` (C-16).
     pub status: Option<ApprovalStatus>,
     pub thread_id: Option<String>,
+    /// The single inbox of a project (PRJ-04, M3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub project_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -46,6 +50,9 @@ pub async fn approval_list(
     p: ApprovalListParams,
 ) -> Result<ApprovalList, ApiError> {
     Ok(ApprovalList {
-        approvals: ctx.core.approval_list(p.status, p.thread_id).await?,
+        approvals: ctx
+            .core
+            .approval_list_in(p.status, p.thread_id, p.project_id)
+            .await?,
     })
 }

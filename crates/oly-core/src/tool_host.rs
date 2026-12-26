@@ -237,6 +237,8 @@ pub(crate) struct CoreToolHost {
     pub stopped: OnceLock<&'static str>,
     /// The MCP tools the user allowed for this agent, pinned (plan §6.3).
     pub mcp_tools: Vec<crate::mcp::BoundTool>,
+    /// The team this turn coordinates, if any (M3, HUB-06).
+    pub team: Option<crate::teams::TeamCtx>,
 }
 
 impl CoreToolHost {
@@ -1520,6 +1522,9 @@ impl ToolHost for CoreToolHost {
             description: t.def.description.clone(),
             input_schema: t.def.input_schema.clone(),
         }));
+        if let Some(team) = &self.team {
+            specs.extend(crate::teams::specs(team));
+        }
         specs
     }
 
@@ -1529,7 +1534,26 @@ impl ToolHost for CoreToolHost {
         flags: TurnFlags,
         cancel: &'a CancellationToken,
     ) -> BoxFuture<'a, Vec<ToolOutput>> {
-        Box::pin(self.batch(calls, flags, cancel, false))
+        Box::pin(async move {
+            let team = |c: &ToolCall| self.team.is_some() && c.name.starts_with("team_");
+            if !calls.iter().any(team) {
+                return self.batch(calls, flags, cancel, false).await;
+            }
+            // Team tools are the coordinator's own work, not an action on
+            // the machine: no card, and they run after this round's others.
+            let others: Vec<ToolCall> = calls.iter().filter(|c| !team(c)).cloned().collect();
+            let mut done = self.batch(&others, flags, cancel, false).await.into_iter();
+            let mut outs = Vec::with_capacity(calls.len());
+            for c in calls {
+                if team(c) {
+                    let t = self.team.as_ref().expect("checked above");
+                    outs.push(self.core.team_call(t, c, cancel).await);
+                } else {
+                    outs.push(done.next().unwrap_or_else(|| refusal("internal")));
+                }
+            }
+            outs
+        })
     }
 
     fn stopped(&self) -> Option<&'static str> {
@@ -1577,7 +1601,21 @@ impl Core {
         status: Option<ApprovalStatus>,
         thread_id: Option<String>,
     ) -> Result<Vec<Approval>, ApiError> {
-        let f = approvals::ApprovalFilter { status, thread_id };
+        self.approval_list_in(status, thread_id, None).await
+    }
+
+    /// `approval.list` with the project inbox filter (PRJ-04).
+    pub async fn approval_list_in(
+        &self,
+        status: Option<ApprovalStatus>,
+        thread_id: Option<String>,
+        project_id: Option<String>,
+    ) -> Result<Vec<Approval>, ApiError> {
+        let f = approvals::ApprovalFilter {
+            status,
+            thread_id,
+            project_id,
+        };
         let rows = self
             .store
             .read(move |c| approvals::list(c, &f))
@@ -1754,6 +1792,7 @@ mod tests {
             refused: Mutex::default(),
             stopped: OnceLock::new(),
             mcp_tools: vec![],
+            team: None,
         })
     }
 

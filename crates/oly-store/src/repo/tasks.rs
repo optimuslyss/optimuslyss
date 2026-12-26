@@ -212,3 +212,26 @@ pub fn status(conn: &Connection, id: &str) -> rusqlite::Result<Option<TaskStatus
         .map(|s| super::from_text(0, s))
         .transpose()
 }
+
+/// The last agent answer of a task's thread (a delegated task's result, SRS §10.2).
+pub fn answer_of(conn: &Connection, task_id: &str) -> rusqlite::Result<Option<String>> {
+    conn.query_row(
+        "SELECT json_extract(m.body, '$.text') FROM messages m
+         JOIN tasks t ON t.thread_id = m.thread_id
+         WHERE t.id = ?1 AND m.role = 'agent'
+         ORDER BY m.rowid DESC LIMIT 1",
+        [task_id],
+        |r| r.get(0),
+    )
+    .optional()
+    .map(Option::flatten)
+}
+
+/// How many tasks were delegated in a tree (its children of any depth).
+pub fn delegations_in(conn: &Connection, root_id: &str) -> rusqlite::Result<u32> {
+    conn.query_row(
+        "SELECT COUNT(*) FROM tasks WHERE root_id = ?1 AND parent_id IS NOT NULL",
+        [root_id],
+        |r| r.get(0),
+    )
+}

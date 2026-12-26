@@ -72,6 +72,11 @@
     "allow-project-get",
     "allow-project-list",
     "allow-project-agents-set",
+    "allow-project-request",
+    "allow-project-timeline",
+    "allow-team-get",
+    "allow-team-set",
+    "allow-task-list",
     "allow-app-subscribe"
   ]
 }

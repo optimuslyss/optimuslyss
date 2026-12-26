@@ -328,6 +328,8 @@ export type ApprovalListParams = {
 	/**  `pending` for the badge, the window title and `Ctrl+Shift+A` (C-16). */
 	status: ApprovalStatus | null,
 	thread_id: string | null,
+	/**  The single inbox of a project (PRJ-04, M3). */
+	project_id?: string | null,
 };
 
 /**
@@ -1257,6 +1259,11 @@ export type ProjectRef = {
 	project_id: string,
 };
 
+export type ProjectRequestParams = {
+	project_id: string,
+	text: string,
+};
+
 export type ProjectUpdateParams = {
 	project_id: string,
 	name: string,
@@ -1438,6 +1445,37 @@ export type Subscription = {
 	topics: string[],
 };
 
+/**  A task of a project, with who ran it and what it cost (PRJ-02, HUB-06). */
+export type TaskInfo = {
+	id: string,
+	root_id: string,
+	parent_id: string | null,
+	depth: number,
+	agent_id: string,
+	thread_id: string | null,
+	title: string,
+	status: TaskStatus,
+	error_code: string | null,
+	/**  The consolidated result (`team_report`), on a root task. */
+	result: string | null,
+	model: ModelRef | null,
+	input_tokens: number,
+	output_tokens: number,
+	/**  `None`: no priced usage (subscription, local or unpriced model). */
+	cost_musd: number | null,
+	created_at: string,
+	finished_at: string | null,
+};
+
+export type TaskList = {
+	/**  The newest 200, newest first. */
+	tasks: TaskInfo[],
+};
+
+export type TaskListParams = {
+	project_id: string,
+};
+
 export type TaskRef = {
 	task_id: string,
 };
@@ -1459,6 +1497,34 @@ export type TaskUpdate = {
 	message_id: string | null,
 	/**  Why it failed; already redacted. */
 	error: ApiError | null,
+};
+
+/**  The team of a project (HUB-06): a coordinator and 1 to 8 members. */
+export type Team = {
+	id: string,
+	project_id: string,
+	name: string,
+	coordinator_id: string,
+	members: TeamMember[],
+};
+
+export type TeamMember = {
+	agent_id: string,
+	/**  Up to 60 characters ("revisor", "programador"). */
+	role: string | null,
+};
+
+export type TeamSetParams = {
+	project_id: string,
+	name: string,
+	/**  A bot authorised in the project, not one of the members. */
+	coordinator_id: string,
+	members: TeamMember[],
+};
+
+export type TeamView = {
+	/**  `None`: the project has no team yet. */
+	team: Team | null,
 };
 
 export type TermsCase = {
@@ -1525,6 +1591,36 @@ export type ThreadSummary = {
 	agent_id?: string | null,
 	/**  A tool call of this thread waits for an approval (M2). */
 	pending_approvals?: number | null,
+};
+
+export type TimelineEntry = {
+	id: string,
+	at: string,
+	/**
+	 *  `task.started`, `delegation`, `task.done`, `task.failed`,
+	 *  `task.cancelled`, `report`.
+	 */
+	kind: string,
+	agent_id: string | null,
+	/**  The task it is about. */
+	ref_id: string,
+	/**  Already redacted; untrusted text (an agent's answer). */
+	summary: string,
+};
+
+export type TimelinePage = {
+	/**  Newest first. */
+	entries: TimelineEntry[],
+	next_cursor: string | null,
+};
+
+export type TimelineParams = {
+	project_id: string,
+	agent_id: string | null,
+	/**  `next_cursor` of the previous page. */
+	cursor: string | null,
+	/**  1 to 200; default 50. */
+	limit: number | null,
 };
 
 /**
@@ -1776,6 +1872,11 @@ export function commands(t: Transport) {
     projectGet: (params: ProjectRef) => t.call<Project>("project.get", "project_get", params),
     projectList: (params: Empty) => t.call<ProjectList>("project.list", "project_list", params),
     projectAgentsSet: (params: ProjectAgentsSetParams) => t.call<Project>("project.agents_set", "project_agents_set", params),
+    projectRequest: (params: ProjectRequestParams) => t.call<ChatSent>("project.request", "project_request", params),
+    projectTimeline: (params: TimelineParams) => t.call<TimelinePage>("project.timeline", "project_timeline", params),
+    teamGet: (params: ProjectRef) => t.call<TeamView>("team.get", "team_get", params),
+    teamSet: (params: TeamSetParams) => t.call<TeamView>("team.set", "team_set", params),
+    taskList: (params: TaskListParams) => t.call<TaskList>("task.list", "task_list", params),
     appSubscribe: (params: SubscribeParams, onEvent: (event: CoreEvent) => void) => t.stream<Subscription>("app.subscribe", "app_subscribe", params, onEvent),
   };
 }

@@ -51,6 +51,8 @@ pub enum DecideRefused {
 pub struct ApprovalFilter {
     pub status: Option<ApprovalStatus>,
     pub thread_id: Option<String>,
+    /// The single inbox of a project (PRJ-04, M3).
+    pub project_id: Option<String>,
 }
 
 const FIELDS: &str = "id, task_id, agent_id, thread_id, action, action_hashes, detail, status,
@@ -152,11 +154,15 @@ pub fn decide(
 pub fn list(conn: &Connection, f: &ApprovalFilter) -> rusqlite::Result<Vec<ApprovalRow>> {
     // Static variants so each filter uses its index.
     let filter = match (&f.thread_id, f.status) {
-        (Some(_), _) => " WHERE thread_id = ?2 AND (?1 IS NULL OR status = ?1)",
-        (None, Some(ApprovalStatus::Pending)) => {
-            " WHERE status = 'pending' AND ?1 = 'pending' AND ?2 IS NULL"
+        _ if f.project_id.is_some() => {
+            " WHERE task_id IN (SELECT id FROM tasks WHERE project_id = ?3)
+               AND (?1 IS NULL OR status = ?1) AND (?2 IS NULL OR thread_id = ?2)"
         }
-        (None, _) => " WHERE (?1 IS NULL OR status = ?1) AND ?2 IS NULL",
+        (Some(_), _) => " WHERE thread_id = ?2 AND (?1 IS NULL OR status = ?1) AND ?3 IS NULL",
+        (None, Some(ApprovalStatus::Pending)) => {
+            " WHERE status = 'pending' AND ?1 = 'pending' AND ?2 IS NULL AND ?3 IS NULL"
+        }
+        (None, _) => " WHERE (?1 IS NULL OR status = ?1) AND ?2 IS NULL AND ?3 IS NULL",
     };
     conn.prepare_cached(
         &[
@@ -168,7 +174,10 @@ pub fn list(conn: &Connection, f: &ApprovalFilter) -> rusqlite::Result<Vec<Appro
         ]
         .concat(),
     )?
-    .query_map(params![f.status.as_ref().map(to_text), f.thread_id], row)?
+    .query_map(
+        params![f.status.as_ref().map(to_text), f.thread_id, f.project_id],
+        row,
+    )?
     .collect()
 }
 
