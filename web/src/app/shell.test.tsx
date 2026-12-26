@@ -32,13 +32,13 @@ describe("boot", () => {
     expect(rail.querySelector("a[aria-label]")).toBeNull();
   });
 
-  it("subscribes once to every M1 and M2 topic family", async () => {
+  it("subscribes once to every M1, M2 and M3 topic family", async () => {
     const { mock } = renderApp();
     await ready();
     const subs = mock.calls.filter((c) => c.method === "app.subscribe");
     expect(subs.length).toBeGreaterThanOrEqual(1);
     expect(subs[0]?.params).toEqual({
-      topics: ["task.stream", "task.updated", "usage.recorded", "provider.status", "vault.status", "approval.requested", "approval.decided", "mcp.status", "mcp.log", "memory.changed", "thread.context"],
+      topics: ["task.stream", "task.updated", "usage.recorded", "provider.status", "vault.status", "approval.requested", "approval.decided", "mcp.status", "mcp.log", "memory.changed", "thread.context", "slot.usage"],
     });
     // The interface language goes to the core (native dialog texts, M2 migration name).
     expect(mock.calls.find((c) => c.method === "app.hello")?.params).toMatchObject({ locale: "pt-BR" });
