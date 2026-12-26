@@ -96,6 +96,84 @@ pub(crate) fn claude_call(id: &str, name: &str, input: &Value) -> ToolCall {
     }
 }
 
+/// What an ACP permission request is for the policy.
+pub(crate) enum AcpAsk {
+    Allow,
+    Deny,
+    Ask(ToolCall),
+}
+
+/// An ACP tool call (`kind`, `rawInput`/`args`) in the shape of the app's own
+/// tool. Thinking and the bridge's own tools are allowed; fetching is allowed
+/// (the turn is tainted anyway); anything not understood is refused.
+pub(crate) fn acp_call(tc: &Value) -> AcpAsk {
+    let id = tc["toolCallId"].as_str().unwrap_or("acp").to_owned();
+    let raw = tc
+        .get("rawInput")
+        .filter(|v| v.is_object())
+        .or(tc.get("args"))
+        .cloned()
+        .unwrap_or_default();
+    let s = |keys: &[&str]| {
+        keys.iter()
+            .find_map(|k| raw.get(*k).and_then(Value::as_str))
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let path = s(&[
+        "path",
+        "filePath",
+        "file_path",
+        "AbsolutePath",
+        "TargetFile",
+    ]);
+    let (name, input) = match tc["kind"].as_str().unwrap_or_default() {
+        "think" => return AcpAsk::Allow,
+        "fetch" => return AcpAsk::Allow,
+        "execute" => {
+            let cmd = s(&["command", "CommandLine", "cmd"]);
+            if cmd.is_empty() {
+                return AcpAsk::Deny;
+            }
+            (
+                "shell_run",
+                json!({"argv": ["sh", "-c", cmd], "network": true}),
+            )
+        }
+        "read" => ("fs_read", json!({"path": path})),
+        "search" => (
+            "fs_search",
+            json!({"query": s(&["pattern", "query", "Query"]), "path": path}),
+        ),
+        "edit" => (
+            "fs_write",
+            json!({"path": path, "content": s(&["newText", "content", "new_string", "CodeContent"])}),
+        ),
+        "delete" => ("fs_delete", json!({"path": path})),
+        _ => {
+            let name = tc["name"]
+                .as_str()
+                .or(tc["title"].as_str())
+                .unwrap_or_default();
+            if name.starts_with(&format!("mcp__{}__", oly_agents::bridge::SERVER_NAME))
+                || name.starts_with("oly")
+            {
+                return AcpAsk::Allow;
+            }
+            return AcpAsk::Deny;
+        }
+    };
+    if name != "shell_run" && path.is_empty() {
+        return AcpAsk::Deny;
+    }
+    AcpAsk::Ask(ToolCall {
+        id,
+        name: name.into(),
+        input: Ok(input),
+        state: None,
+    })
+}
+
 /// What answers one CLI session through the bridge.
 pub(crate) struct CliBridgeHost {
     pub host: Arc<CoreToolHost>,
@@ -266,8 +344,10 @@ impl Core {
         token: &CancellationToken,
         topic: &str,
     ) -> Result<AgentOutcome, ApiError> {
-        if !matches!(p.vendor, Vendor::ClaudeCode | Vendor::Codex) {
-            // OpenCode and agy (ACP) come in slice (e).
+        if !matches!(
+            p.vendor,
+            Vendor::ClaudeCode | Vendor::Codex | Vendor::Opencode | Vendor::Antigravity
+        ) {
             return Err(ApiError::new("cli_not_supported_yet"));
         }
         let start = Instant::now();
@@ -350,7 +430,11 @@ impl Core {
         crate::agents::private_dir(&tmp).map_err(|_| ApiError::new("internal"))?;
         let _tmp = RemoveDir(tmp.clone());
         policy.read_write.push(tmp.clone());
-        policy.tcp = oly_sandbox::ExtraTcp::Ports(vec![bridge.port()]);
+        // A CLI whose TCP cannot be filtered (OpenCode) keeps `Any`; the others
+        // get the bridge's port besides the web.
+        if policy.tcp == oly_sandbox::ExtraTcp::None {
+            policy.tcp = oly_sandbox::ExtraTcp::Ports(vec![bridge.port()]);
+        }
         let tmp_s = tmp.to_string_lossy().into_owned();
         let mut envs = vec![
             (
@@ -361,6 +445,7 @@ impl Core {
         ];
         match p.vendor {
             Vendor::ClaudeCode => envs.push(("CLAUDE_CODE_TMPDIR".to_owned(), tmp_s)),
+            Vendor::Opencode | Vendor::Antigravity => {}
             _ => {
                 // The app's own CODEX_HOME (Q10): the owner's ~/.codex stays out.
                 let home = self.codex_home(&p.id)?;
@@ -398,9 +483,22 @@ impl Core {
                 self.claude_turn(&turn, resume, sent, topic, &cancel)
                     .await?
             }
-            _ => {
+            Vendor::Codex => {
                 self.codex_turn(&turn, &host, resume, sent, topic, &cancel)
                     .await?
+            }
+            v => {
+                self.acp_turn(
+                    v,
+                    &turn,
+                    &host,
+                    session.token(),
+                    resume,
+                    sent,
+                    topic,
+                    &cancel,
+                )
+                .await?
             }
         };
         if let Some(s) = &c.session {
@@ -659,6 +757,220 @@ impl Core {
         }
     }
 
+    /// ACP (`opencode acp`, `agy acp --disable-telemetry`): initialize, new
+    /// or loaded session with the bridge as its MCP server, one prompt, and
+    /// the permission requests through the policy (decide only).
+    #[allow(clippy::too_many_arguments)]
+    async fn acp_turn(
+        &self,
+        vendor: Vendor,
+        t: &CliTurn,
+        host: &Arc<CoreToolHost>,
+        token: &str,
+        resume: Option<String>,
+        sent: &Sent,
+        topic: &str,
+        cancel: &CancellationToken,
+    ) -> Result<(Collect, RunEnd), ApiError> {
+        let args: Vec<std::ffi::OsString> = match vendor {
+            Vendor::Antigravity => vec!["acp".into(), "--disable-telemetry".into()],
+            _ => vec!["acp".into()],
+        };
+        let proc = CliProcess {
+            exe: t.exe.clone(),
+            args,
+            cwd: t.work.clone(),
+            policy: t.policy.clone(),
+            stdin_lines: vec![],
+        };
+        let mut rpc = Rpc::spawn(&proc).map_err(|e| {
+            tracing::warn!(error = %e, "cli spawn failed");
+            ApiError::new("cli_failed")
+        })?;
+        let mut c = Collect::default();
+        let end = self
+            .acp_exchange(
+                &mut rpc, t, host, token, resume, sent, topic, cancel, &mut c,
+            )
+            .await;
+        self.flush_cli(&mut c, sent, topic);
+        rpc.close().await;
+        Ok((c, end))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn acp_exchange(
+        &self,
+        rpc: &mut Rpc,
+        t: &CliTurn,
+        host: &Arc<CoreToolHost>,
+        token: &str,
+        resume: Option<String>,
+        sent: &Sent,
+        topic: &str,
+        cancel: &CancellationToken,
+        c: &mut Collect,
+    ) -> RunEnd {
+        let closed = |e: Closed| match e {
+            Closed::Stalled => RunEnd::Stalled,
+            Closed::Exited { stderr } => RunEnd::Exited { code: None, stderr },
+        };
+        let hello = json!({"protocolVersion": 1,
+            "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false},
+            "clientInfo": {"name": "optimuslyss", "version": env!("CARGO_PKG_VERSION")}});
+        if let Err(e) = rpc.call("initialize", hello, STALL, |_| {}).await {
+            return closed(e);
+        }
+        // The token travels on stdin, never in argv (A-27); ACP takes headers inline.
+        let mcp = json!([{"type": "http", "name": oly_agents::bridge::SERVER_NAME,
+            "url": t.bridge_url, "headers": [{"name": "Authorization", "value": format!("Bearer {token}")}]}]);
+        let cwd = t.work.to_string_lossy().into_owned();
+        let mut session = None;
+        if let Some(id) = resume {
+            let p = json!({"sessionId": id, "cwd": cwd, "mcpServers": mcp});
+            match rpc.call("session/load", p, STALL, |_| {}).await {
+                Ok(Ok(_)) => session = Some(id),
+                Ok(Err(_)) => {} // a session the CLI no longer has: a new one
+                Err(e) => return closed(e),
+            }
+        }
+        let session = match session {
+            Some(s) => s,
+            None => {
+                let p = json!({"cwd": cwd, "mcpServers": mcp});
+                match rpc.call("session/new", p, STALL, |_| {}).await {
+                    Ok(Ok(v)) => match v["sessionId"].as_str() {
+                        Some(id) => id.to_owned(),
+                        None => {
+                            return RunEnd::Exited {
+                                code: None,
+                                stderr: "session/new without an id".into(),
+                            };
+                        }
+                    },
+                    Ok(Err(e)) => {
+                        c.error = Some(self.redactor.redact(&e.to_string()));
+                        c.end = Some(StopKind::Error);
+                        return RunEnd::TurnEnded;
+                    }
+                    Err(e) => return closed(e),
+                }
+            }
+        };
+        c.session = Some(session.clone());
+        let mut prompt_text = sent.text.clone();
+        if !t.system.is_empty() {
+            // ACP has no system prompt: the instructions go first, marked.
+            prompt_text = format!(
+                "<instructions>\n{}\n</instructions>\n\n{}",
+                t.system, sent.text
+            );
+        }
+        let prompt =
+            json!({"sessionId": session, "prompt": [{"type": "text", "text": prompt_text}]});
+        let id = match rpc.send("session/prompt", prompt).await {
+            Ok(id) => id,
+            Err(_) => {
+                return RunEnd::Exited {
+                    code: None,
+                    stderr: String::new(),
+                };
+            }
+        };
+        loop {
+            let msg = tokio::select! {
+                biased;
+                _ = cancel.cancelled() => {
+                    let _ = rpc.notify("session/cancel", json!({"sessionId": session})).await;
+                    return RunEnd::Cancelled;
+                }
+                m = rpc.next(STALL) => m,
+            };
+            match msg {
+                Err(e) => return closed(e),
+                Ok(Incoming::Notification { line }) => {
+                    if let Ok(events) = oly_agents::cli::acp::parse_line(&line) {
+                        for ev in events {
+                            if !matches!(ev, AgentEvent::SessionStarted { .. }) {
+                                self.on_cli_event(c, ev, sent, topic);
+                            }
+                        }
+                    }
+                }
+                Ok(Incoming::Response { id: got, result }) if got == id => {
+                    match result {
+                        Ok(r) => {
+                            let line =
+                                json!({"jsonrpc": "2.0", "id": got, "result": r}).to_string();
+                            if let Ok(events) = oly_agents::cli::acp::parse_line(&line) {
+                                for ev in events {
+                                    if !matches!(ev, AgentEvent::SessionStarted { .. }) {
+                                        self.on_cli_event(c, ev, sent, topic);
+                                    }
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            c.error = Some(self.redactor.redact(&e.to_string()));
+                            c.end = Some(StopKind::Error);
+                        }
+                    }
+                    return RunEnd::TurnEnded;
+                }
+                Ok(Incoming::Response { .. }) => {}
+                Ok(Incoming::Request { id, method, params }) => {
+                    let result = if method == "session/request_permission" {
+                        self.acp_permission(host, &params, cancel).await
+                    } else {
+                        // Not offered (fs, terminal): refused.
+                        json!({"outcome": {"outcome": "cancelled"}})
+                    };
+                    if rpc.reply(id, result).await.is_err() {
+                        return RunEnd::Exited {
+                            code: None,
+                            stderr: String::new(),
+                        };
+                    }
+                }
+            }
+        }
+    }
+
+    /// `session/request_permission`: the ACP tool call as the app's own tool,
+    /// decided by the policy; the answer picks the CLI's allow or reject option.
+    async fn acp_permission(
+        &self,
+        host: &Arc<CoreToolHost>,
+        params: &Value,
+        cancel: &CancellationToken,
+    ) -> Value {
+        let tc = &params["toolCall"];
+        let option = |kind: &str| {
+            params["options"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|o| o["kind"].as_str().is_some_and(|k| k.starts_with(kind)))
+                .and_then(|o| o["optionId"].as_str())
+                .map(str::to_owned)
+        };
+        let pick = |allow: bool| match option(if allow { "allow" } else { "reject" }) {
+            Some(id) => json!({"outcome": {"outcome": "selected", "optionId": id}}),
+            None => json!({"outcome": {"outcome": "cancelled"}}),
+        };
+        let allowed = match acp_call(tc) {
+            AcpAsk::Allow => true,
+            AcpAsk::Deny => false,
+            AcpAsk::Ask(call) => {
+                !host
+                    .permit(&call, TurnFlags { tainted: true }, cancel)
+                    .await
+                    .is_error
+            }
+        };
+        pick(allowed)
+    }
+
     /// An approval request of Codex through the policy (decide only):
     /// `accept` or `decline`. Only commands are understood; file changes
     /// and wider permissions are declined (the sandbox already bounds them).
@@ -854,6 +1166,36 @@ mod tests {
         assert_eq!(c.input.unwrap(), json!({}), "no path: the work folder");
         let c = claude_call("t4", "WebSearch", &json!({"query": "x"}));
         assert_eq!(c.name, "WebSearch");
+    }
+
+    #[test]
+    fn acp_requests_take_the_shape_of_the_app_tools() {
+        let agy = json!({"toolCallId": "id7", "kind": "execute", "title": "touch x",
+            "args": {"CommandLine": "touch x"}, "rawInput": {"CommandLine": "touch x"}});
+        let AcpAsk::Ask(c) = acp_call(&agy) else {
+            panic!("asks")
+        };
+        assert_eq!(
+            (c.name.as_str(), c.input.unwrap()["argv"][2].clone()),
+            ("shell_run", json!("touch x"))
+        );
+        let edit = json!({"toolCallId": "e1", "kind": "edit", "rawInput": {"filePath": "/w/a", "newText": "b"}});
+        let AcpAsk::Ask(c) = acp_call(&edit) else {
+            panic!("asks")
+        };
+        assert_eq!(c.name, "fs_write");
+        assert!(matches!(acp_call(&json!({"kind": "think"})), AcpAsk::Allow));
+        assert!(
+            matches!(
+                acp_call(&json!({"kind": "edit", "rawInput": {}})),
+                AcpAsk::Deny
+            ),
+            "no path: refused"
+        );
+        assert!(matches!(
+            acp_call(&json!({"kind": "other", "title": "x"})),
+            AcpAsk::Deny
+        ));
     }
 
     #[test]

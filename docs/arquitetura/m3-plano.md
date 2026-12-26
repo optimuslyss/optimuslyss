@@ -187,6 +187,12 @@ pub async fn run_cli_turn(adapter: &dyn CliAdapter, session: &mut CliSession, in
   - o Codex precisa de um `TMPDIR` gravável para as migrations do SQLite dele;
   - testado contra um `app-server` falso que segue o protocolo gravado (`tests/codex_fake.rs`). O teste real depende do login do Jean pelo app.
 - **Codex com `CODEX_HOME` do app (Q10):** o login do Codex fica dentro da pasta de estado do app, gravado pelo próprio Codex. O app nunca lê esse arquivo: a pasta `cli/` entra na lista de negação, no exportador e fora do backup (§8.3, regra 1). A medição da fatia (d) confere se `account/login/start` funciona nessa pasta. Se não funcionar, o Codex volta ao `~/.codex` do usuário com o selo `WritableConfigRoot`, e a decisão volta ao Jean.
+- **ACP, o que a fatia (e) fixou:**
+  - o ACP não expande variável de ambiente no cabeçalho do servidor MCP. O token da ponte vai no `session/new` pelo stdin, nunca na linha de comando;
+  - o ACP não tem prompt de sistema: as instruções vão no começo do prompt, marcadas;
+  - o pedido `session/request_permission` vira a ferramenta equivalente do app pelo `kind` (`execute` → `shell_run`, `edit` → `fs_write`, `read`, `search`, `delete`). `think` e `fetch` passam (o turno já é contaminado), e o que não for entendido é recusado. A resposta escolhe a opção `allow_once` ou `reject_once` do próprio CLI;
+  - o cliente não oferece `fs` nem `terminal`. O modelo fica o padrão do CLI no M3;
+  - testado contra um `opencode acp` falso (`tests/acp_fake.rs`). Turno real: o OpenCode desta máquina está bloqueado pelo login da Anthropic, e o do `agy` gasta a cota do Jean, então fica para a demo.
 - **OpenCode:** sem turno gravado com provedor logado (S-04), o OpenCode entra rotulado como "não verificado" até alguém gravar o turno (critério do roadmap).
 
 ## 7. Isolamento do processo do CLI
