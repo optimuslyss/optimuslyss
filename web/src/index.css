@@ -12,8 +12,7 @@
   --ease-out: cubic-bezier(0.2, 0, 0, 1);
   --control-h: 32px;
   --control-h-sm: 28px;
-  --rail-w: 64px;
-  --list-w: 280px;
+  --list-w: 304px;
   --content-max: 760px;
 }
 
@@ -185,7 +184,6 @@
 
   --spacing-control: var(--control-h);
   --spacing-control-sm: var(--control-h-sm);
-  --spacing-rail: var(--rail-w);
   --spacing-list: var(--list-w);
   --container-content: var(--content-max);
 }
@@ -272,6 +270,32 @@ body {
 .anim-sheet[data-state="open"] {
   animation: oly-slide-in var(--motion-slow) var(--ease-out);
 }
+/* One column (design M3 5.1): the list of a section comes in from the side its pill is on. */
+@keyframes oly-column-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--from));
+  }
+}
+.anim-column[data-from] {
+  --from: 72px;
+  animation: oly-column-in 320ms var(--ease-out);
+}
+.anim-column[data-from="left"] {
+  --from: -72px;
+}
+.section-pill {
+  transition:
+    flex-grow 320ms var(--ease-out),
+    background-color var(--motion-base),
+    color var(--motion-base);
+}
+.section-name {
+  transition:
+    max-width 320ms var(--ease-out),
+    margin 320ms var(--ease-out),
+    opacity var(--motion-base);
+}
 .stream-cursor {
   color: var(--primary);
   animation: oly-blink 1s steps(1) infinite;
@@ -298,8 +322,13 @@ body {
   }
   .stream-cursor,
   .thinking-dot,
-  .spin {
+  .spin,
+  .anim-column[data-from] {
     animation: none;
+  }
+  .section-pill,
+  .section-name {
+    transition: none;
   }
 }
 

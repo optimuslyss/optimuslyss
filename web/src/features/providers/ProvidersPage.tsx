@@ -11,7 +11,7 @@ import { usePrefs } from "../../lib/prefs";
 import { navigate } from "../../lib/router";
 import { cn } from "../../lib/utils";
 import { hasNoModels, hostOf, problemText, providerStatus, vendorName } from "../../lib/vendor";
-import { ContentHeader, ListLayout, ListToggle } from "../../app/layout";
+import { ContentHeader, ListHeader, ListLayout } from "../../app/layout";
 import { useShell, useTitle } from "../../app/shell-context";
 import { Button } from "../../components/ui/button";
 import { ConfirmDialog } from "../../components/ui/dialog";
@@ -42,12 +42,11 @@ export function ProvidersPage({ id }: { id?: string }) {
 
   const list = (
     <nav aria-label={t("providers.title")} data-region className="flex min-h-0 flex-1 flex-col">
-      <div className="flex h-12 shrink-0 items-center justify-between border-b border-border px-4">
-        <h2 className="font-semibold">{t("providers.title")}</h2>
+      <ListHeader title={t("providers.title")}>
         <IconButton label={t("providers.add")} onClick={() => shell.openAddProvider()} data-close-list>
           <Plus aria-hidden />
         </IconButton>
-      </div>
+      </ListHeader>
       <div className="flex-1 overflow-y-auto p-2" onKeyDown={arrowNav}>
         <ProviderGroup title={t("providers.section.apiKey")} providers={providers.filter((p) => p.kind === "api")} active={id} tabbable={tabbable} />
         <ProviderGroup title={t("providers.section.cli")} providers={providers.filter((p) => p.kind === "cli")} active={id} tabbable={tabbable} />
@@ -67,9 +66,7 @@ export function ProvidersPage({ id }: { id?: string }) {
 
   return (
     <ListLayout list={list} listTitle={t("providers.title")}>
-      <ContentHeader>
-        <ListToggle label={t("nav.showProviders")} />
-      </ContentHeader>
+      <ContentHeader />
       <main id="main" tabIndex={-1} data-region className="flex-1 overflow-y-auto p-6">
         <div className="mx-auto flex max-w-content flex-col gap-4">
           {keyLost && <Banner tone="warning" live={false}>{t("vault.keyLost.banner")}</Banner>}

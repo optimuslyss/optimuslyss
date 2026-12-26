@@ -11,7 +11,7 @@ import { arrowNav } from "../../lib/keys";
 import { usePrefs } from "../../lib/prefs";
 import { navigate, routePath } from "../../lib/router";
 import { cn } from "../../lib/utils";
-import { ContentHeader, ListLayout, ListToggle } from "../../app/layout";
+import { ContentHeader, ListHeader, ListLayout } from "../../app/layout";
 import { useTitle } from "../../app/shell-context";
 import { Button } from "../../components/ui/button";
 import { ConfirmDialog } from "../../components/ui/dialog";
@@ -63,12 +63,11 @@ export function McpPage({ id }: { id?: string }) {
   const tabbable = selected?.id ?? servers?.[0]?.id;
   const list = (
     <nav aria-label={t("mcp.title")} data-region className="flex min-h-0 flex-1 flex-col">
-      <div className="flex h-12 shrink-0 items-center justify-between border-b border-border px-4">
-        <h2 className="font-semibold">{t("mcp.title")}</h2>
+      <ListHeader title={t("mcp.title")}>
         <IconButton label={t("mcp.list.add")} onClick={() => setDialog({})} data-close-list>
           <Plus aria-hidden />
         </IconButton>
-      </div>
+      </ListHeader>
       <div className="flex-1 overflow-y-auto p-2" onKeyDown={arrowNav}>
         {!servers && !error && (
           <div className="flex flex-col gap-3 p-2">
@@ -103,9 +102,7 @@ export function McpPage({ id }: { id?: string }) {
 
   return (
     <ListLayout list={list} listTitle={t("mcp.title")}>
-      <ContentHeader>
-        <ListToggle label={t("nav.showMcp")} />
-      </ContentHeader>
+      <ContentHeader />
       <main id="main" tabIndex={-1} data-region className="flex-1 overflow-y-auto p-6">
         <div className="mx-auto flex max-w-content flex-col gap-4">
           {error && (

@@ -15,7 +15,7 @@ export type Route =
   | { page: "providers"; id?: string }
   | { page: "mcp"; id?: string }
   | { page: "costs" }
-  | { page: "settings"; section?: "audit"; q?: string };
+  | { page: "settings"; section?: "models" | "audit"; q?: string };
 
 export function parseRoute(hash: string): Route {
   let page: string | undefined;
@@ -33,7 +33,7 @@ export function parseRoute(hash: string): Route {
     const t = AGENT_TABS.find((x) => x === tab);
     return { page, id: id || undefined, tab: t, q: query };
   }
-  if (page === "settings") return id === "audit" ? { page, section: "audit", q: query } : { page };
+  if (page === "settings") return id === "audit" ? { page, section: id, q: query } : id === "models" ? { page, section: id } : { page };
   if (page === "costs") return { page };
   return { page: "chat", id: id || undefined };
 }

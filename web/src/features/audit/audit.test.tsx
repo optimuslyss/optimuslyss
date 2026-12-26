@@ -80,7 +80,7 @@ describe("audit (design 5.9)", () => {
 
 describe("settings (design 5.13)", () => {
   it("utility model: choose and clear, announced; audit retention", async () => {
-    const { user, mock } = renderApp({ route: "/settings" });
+    const { user, mock } = renderApp({ route: "/settings/models" });
     await ready();
     await screen.findByRole("heading", { name: "Modelo utilitário" });
     await user.click(await screen.findByRole("button", { name: /^Modelo: Sem modelo/ }));
@@ -90,7 +90,7 @@ describe("settings (design 5.13)", () => {
     await user.click(screen.getByRole("button", { name: "Não usar modelo utilitário" }));
     await waitFor(() => expect(mock.studio.settings.utility_model).toBeNull());
 
-    await user.click(screen.getByRole("link", { name: "Abrir auditoria" }));
+    await user.click(screen.getByRole("link", { name: "Auditoria" }));
     await user.selectOptions(await screen.findByRole("combobox", { name: "Guardar por" }), "90");
     await waitFor(() => expect(mock.studio.settings.audit_retention_days).toBe(90));
   });

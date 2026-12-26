@@ -100,7 +100,7 @@ Contraste medido (WCAG): menor par de texto entre 5,47 e 5,84 nos cinco temas (m
 
 ### 4.2 Refino visual
 
-- **Moldura:** rail e lista no tom afundado; o conteúdo é um painel elevado, com raio de 10 px e borda fina.
+- **Moldura:** coluna lateral no tom afundado; o conteúdo é um painel elevado, com raio de 10 px e borda fina.
 - **Listas:** linha com avatar de 32 px, título e uma segunda linha menor (quem responde e quando). Hoje é uma linha só, com avatar de 20 px.
 - **Conversa:** mensagem do usuário em balão à direita; resposta do bot sem caixa, na largura de leitura de 760 px.
 - **Compositor:** cartão único com raio de 14 px, controles embaixo e enviar como botão redondo.
@@ -144,6 +144,15 @@ Evitar: dois olhos em forma de pílula clara num círculo escuro. É o ícone do
 ## 5. Entrega 2: os dois modos
 
 ### 5.1 Barra lateral
+
+> Ajuste do Jean em 2026-12-26: o rail de ícones não agradou. Entre quatro protótipos (doca, bot guia, ilha e coluna única), ele escolheu a **coluna única**. O rail do desenho M1 §4.1 e §4.2 deixa de existir; o desenho abaixo é de antes e mostra só a lista.
+
+- **Uma coluna só, de 304 px:** a lista da seção em cima e as seções embaixo, numa fila de ícones. A seção aberta cresce e mostra o nome; as outras têm o nome no tooltip e para leitor de tela. Aprovações pendentes aparecem como número em Conversas.
+- **Movimento:** ao trocar de seção, a pílula cresce e a lista nova entra pelo lado em que o ícone dela está. Com movimento reduzido, troca direto.
+- **Toda seção tem lista:** Custos mostra os períodos; Configurações, as partes (Aparência, Modelos e agentes, Auditoria).
+- **Abaixo de 1100 px** a coluna inteira vira gaveta. O botão de abrir fica no cabeçalho de todas as telas e leva o número de aprovações pendentes.
+- **Limite conhecido:** cabem 6 seções. Biblioteca, Workflows e Rotinas vão pedir uma segunda fila ou um "mais".
+- A vaga do seletor de instância (SRV-02, M7), que era o topo do rail, fica para decidir no M7. O símbolo do app aparece na coluna da primeira abertura.
 
 ```
 ┌────┬───────────────────────────┐      ┌───────────────────────────┐

@@ -245,7 +245,7 @@ describe("agent CLIs (HUB-03)", () => {
 
 describe("subscription slots (HUB-06)", () => {
   it("the limit per subscription is saved from Settings, from 1 to 8", async () => {
-    const { user, mock } = renderApp({ scenario: "empty", route: "/settings" });
+    const { user, mock } = renderApp({ scenario: "empty", route: "/settings/models" });
     await ready();
     const select = (await screen.findByLabelText("Agentes ao mesmo tempo por assinatura")) as HTMLSelectElement;
     expect(select.value).toBe("2");
