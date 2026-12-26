@@ -20,17 +20,37 @@ pub struct ThreadRow {
 
 /// New `app` thread with no title.
 pub fn create(conn: &Connection, id: &str, agent_id: &str) -> rusqlite::Result<()> {
+    create_in(conn, id, agent_id, None, "app")
+}
+
+/// New thread in a project (`team` for a delegated task, M3).
+pub fn create_in(
+    conn: &Connection,
+    id: &str,
+    agent_id: &str,
+    project_id: Option<&str>,
+    channel: &str,
+) -> rusqlite::Result<()> {
     conn.execute(
         concat!(
-            "INSERT INTO threads (id, agent_id, channel, created_at, updated_at) VALUES (?1, ?2, 'app', ",
+            "INSERT INTO threads (id, agent_id, project_id, channel, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ",
             now!(),
             ", ",
             now!(),
             ")"
         ),
-        [id, agent_id],
+        params![id, agent_id, project_id, channel],
     )?;
     Ok(())
+}
+
+/// The project of a thread, if any.
+pub fn project_of(conn: &Connection, id: &str) -> rusqlite::Result<Option<String>> {
+    conn.query_row("SELECT project_id FROM threads WHERE id = ?1", [id], |r| {
+        r.get(0)
+    })
+    .optional()
+    .map(Option::flatten)
 }
 
 /// Most recently updated first. `limit` is clamped by [`super::page_limit`] rules.

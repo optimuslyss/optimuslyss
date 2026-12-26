@@ -254,7 +254,11 @@ impl Core {
 
     /// Canonical folder, refused when it is in a denied path or contains one
     /// (so never the home folder or `/`).
-    fn check_folder(&self, f: &FolderInput, deny: &[PathBuf]) -> Result<PathBuf, ApiError> {
+    pub(crate) fn check_folder(
+        &self,
+        f: &FolderInput,
+        deny: &[PathBuf],
+    ) -> Result<PathBuf, ApiError> {
         let pt = self.locale().starts_with("pt");
         let forbidden = |reason: &str| {
             ApiError::new("path_forbidden")
