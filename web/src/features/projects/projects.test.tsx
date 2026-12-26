@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { setPrefs } from "../../lib/prefs";
 import { expectAccessible, ready, renderApp } from "../../test/render";
 import { parseDiff, visible } from "./diff";
@@ -102,6 +102,10 @@ describe("a new session (5.2)", () => {
 describe("changes and the pull request (5.4, 5.6)", () => {
   it("lists files, opens a diff under one, and says what is not committed", async () => {
     const { user } = await open("/chat/thr_imposto");
+    // Under 1400 px the panel covers the chat: a session opens on its chat, the panel on request.
+    const show = await screen.findByRole("button", { name: "Mostrar alterações", pressed: false });
+    expect(screen.queryByRole("complementary", { name: "Alterações" })).toBeNull();
+    await user.click(show);
     const panel = await screen.findByRole("complementary", { name: "Alterações" });
     const file = await within(panel).findByRole("button", { name: /alterado:.*total\.ts/ });
     expect(within(panel).getByText(/1 arquivo sem commit/)).toBeTruthy();
@@ -110,8 +114,15 @@ describe("changes and the pull request (5.4, 5.6)", () => {
     await user.click(within(panel).getByRole("button", { name: /novo:.*recibo\.png/ }));
     expect(await within(panel).findByText("Arquivo binário.")).toBeTruthy();
     await expectAccessible(panel);
-    await user.click(screen.getByRole("button", { name: "Esconder alterações", pressed: true }));
+    await user.click(within(panel).getByRole("button", { name: "Voltar à conversa" }));
     expect(screen.queryByRole("complementary", { name: "Alterações" })).toBeNull();
+    // Another session, and back: on the chat again.
+    await user.click(screen.getByRole("button", { name: "Mostrar alterações" }));
+    await screen.findByRole("complementary", { name: "Alterações" });
+    act(() => void (location.hash = "#/chat/thr_cofre"));
+    await waitFor(() => expect(screen.queryByRole("complementary", { name: "Alterações" })).toBeNull());
+    act(() => void (location.hash = "#/chat/thr_imposto"));
+    expect(await screen.findByRole("button", { name: "Mostrar alterações", pressed: false })).toBeTruthy();
   });
 
   it("Finalizar opens the pull request once, then sends commits to it", async () => {
