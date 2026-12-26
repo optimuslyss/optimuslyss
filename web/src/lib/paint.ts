@@ -15,16 +15,19 @@ function canvas(side: number) {
   el.width = el.height = side;
   // Read back once and thrown away: no GPU buffers for it.
   const ctx = el.getContext("2d", { willReadFrequently: true });
-  if (!ctx) throw new Error("no 2d canvas");
+  if (!ctx) return undefined;
   ctx.imageSmoothingQuality = "high";
   return { el, ctx };
 }
 
-export function addSolid(src: string, img: HTMLImageElement) {
-  if (solids.has(src)) return;
-  const { el, ctx } = canvas(SIDE);
-  ctx.drawImage(img, 0, 0, SIDE, SIDE);
-  solids.set(src, el);
+/** Keeps a loaded solid to paint from; false when there is no canvas. */
+export function addSolid(src: string, img: HTMLImageElement): boolean {
+  if (solids.has(src)) return true;
+  const c = canvas(SIDE);
+  if (!c) return false;
+  c.ctx.drawImage(img, 0, 0, SIDE, SIDE);
+  solids.set(src, c.el);
+  return true;
 }
 
 /** A data URL sharp enough for a `size` px tile on a 2x screen; undefined until `addSolid(src)`. */
@@ -35,7 +38,9 @@ export function paint(src: string, color: string, size: number): string | undefi
   const done = painted.get(key);
   if (done || !solid) return done;
 
-  const { el, ctx } = canvas(side);
+  const c = canvas(side);
+  if (!c) return undefined;
+  const { el, ctx } = c;
   ctx.drawImage(solid, 0, 0, side, side);
   ctx.globalCompositeOperation = "multiply";
   ctx.fillStyle = color;

@@ -105,18 +105,11 @@ export function AgentAvatar({
         draggable={false}
         onLoad={
           unpainted
-            ? (e) => {
-                try {
-                  addSolid(src, e.currentTarget);
-                  setLoaded(src);
-                } catch {
-                  setFailed(src);
-                }
-              }
+            ? (e) => (addSolid(src, e.currentTarget) ? setLoaded(src) : setFailed(src))
             : undefined
         }
         onError={() => setFailed(src)}
-        className={cn("relative block size-full", unpainted && "opacity-0")}
+        className={cn("block size-full", unpainted && "opacity-0")}
       />
       {icon.kind === "preset" && <BotEyes id={icon.id} mood={agent?.archived_at ? "asleep" : mood} small={size <= 24} />}
     </span>
