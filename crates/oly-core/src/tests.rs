@@ -1805,6 +1805,55 @@ async fn a_team_delegates_waits_and_reports_inside_its_project() {
     assert_eq!(tasks.len(), 2);
     let child = tasks.iter().find(|x| x.depth == 1).unwrap();
     let root = tasks.iter().find(|x| x.depth == 0).unwrap();
+    // What a coordinator that read outside content writes stays marked in the
+    // member's thread; a clean one marks nothing. Only this request's tasks answer.
+    let mut team = c.team_ctx(&sent).await.expect("a team");
+    let member_of = |out: String| -> String {
+        let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+        v["task_id"].as_str().unwrap().to_owned()
+    };
+    for tainted in [true, false] {
+        t.connector.push_turn(vec![
+            text("feito"),
+            Step::Event(ProviderEvent::Finish(FinishReason::EndTurn)),
+        ]);
+        let args = serde_json::json!({"member": "revisor", "instructions": "faça"});
+        let one = ToolCall {
+            id: "d".into(),
+            name: "team_delegate".into(),
+            input: Ok(args),
+            state: None,
+        };
+        let id = member_of(
+            c.team_call(&team, &one, tainted, &Default::default())
+                .await
+                .text,
+        );
+        finished(&ev, &id).await;
+        let thread = c.task_list(&prj).await.unwrap();
+        let thread = thread
+            .iter()
+            .find(|x| x.id == id)
+            .unwrap()
+            .thread_id
+            .clone();
+        let history = c.history(&thread.unwrap(), "").await.unwrap();
+        assert_eq!(history.tainted, tainted);
+    }
+    team.root_id = "tsk_outro".into();
+    let wait = ToolCall {
+        id: "w".into(),
+        name: "team_wait".into(),
+        input: Ok(serde_json::json!({"task_ids": [child.id]})),
+        state: None,
+    };
+    let out = c.team_call(&team, &wait, false, &Default::default()).await;
+    assert!(out.text.contains("not_found") && !out.text.contains("Revisado"));
+    // A member taken out of the project is no longer in the team.
+    c.project_agents_set(&prj, vec![coord.id.clone()])
+        .await
+        .unwrap();
+    assert!(c.team_ctx(&sent).await.unwrap().members.is_empty());
     assert_eq!(child.parent_id.as_deref(), Some(root.id.as_str()));
     assert_eq!(
         (child.agent_id.as_str(), child.status),

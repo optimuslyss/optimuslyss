@@ -6,7 +6,50 @@
 use super::{
     AgentEvent, Result, StopReason, Usage, required, rpc_error, rpc_kind, str_at, text_at, u64_at,
 };
-use serde_json::Value;
+use serde_json::{Value, json};
+
+/// `OPENCODE_CONFIG_CONTENT` of a turn: OpenCode allows commands and edits by
+/// default, so here they ask, and the owner's policy decides (EST-04). The last
+/// rule that matches wins, and an agent's own come after the global ones: they
+/// are repeated per agent, or the owner's configuration could loosen them. It
+/// only holds with the repository's configuration off, which is read later.
+pub fn opencode_config(exec: bool) -> String {
+    let mut rules = vec![("*", "*", "ask")];
+    rules.extend(
+        [
+            "read",
+            "glob",
+            "grep",
+            "skill",
+            "subagent",
+            "webfetch",
+            "websearch",
+        ]
+        .map(|a| (a, "*", "allow")),
+    );
+    // Its own defaults, which the rule above would undo.
+    rules.extend([
+        ("read", "*.env", "deny"),
+        ("read", "*.env.*", "deny"),
+        ("read", "*.env.example", "allow"),
+        // Nobody would answer it.
+        ("question", "*", "deny"),
+    ]);
+    if !exec {
+        rules.push(("shell", "*", "deny"));
+    }
+    let bridge = format!("{}_*", crate::bridge::SERVER_NAME);
+    rules.push((&bridge, "*", "allow"));
+    let rules: Vec<Value> = rules
+        .iter()
+        .map(|(a, r, e)| json!({"action": a, "resource": r, "effect": e}))
+        .collect();
+    let agents: serde_json::Map<String, Value> = ["build", "plan", "general", "explore"]
+        .into_iter()
+        .map(|a| (a.to_owned(), json!({"permissions": rules})))
+        .collect();
+    json!({"default_agent": "build", "permissions": rules, "agents": agents}).to_string()
+}
 
 /// Kinds: the method, `session/update:<sessionUpdate>` for updates, or "response".
 pub const HANDLED: &[&str] = &[

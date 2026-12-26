@@ -150,10 +150,16 @@ async fn a_codex_turn_streams_resumes_and_asks_the_owner_before_a_command() {
     let calls =
         std::fs::read_to_string(t.dir.join("cli").join("codex").join(&pid).join("calls.log"))
             .unwrap();
-    assert!(
-        calls.contains("thread/resume {\"threadId\": \"thr_fake\"}"),
-        "{calls}"
-    );
+    let resumed = calls
+        .lines()
+        .find_map(|l| l.strip_prefix("thread/resume "))
+        .expect("resumed");
+    let resumed: serde_json::Value = serde_json::from_str(resumed).unwrap();
+    assert_eq!(resumed["threadId"], "thr_fake");
+    // Codex keeps none of these across a resume.
+    assert_eq!(resumed["approvalPolicy"], "untrusted");
+    assert!(resumed["sandbox"].is_string() && resumed["developerInstructions"].is_string());
+    assert!(resumed["config"]["mcp_servers"]["oly"]["url"].is_string());
     assert!(
         calls.contains("\"bearer_token_env_var\": \"OLY_BRIDGE_TOKEN\""),
         "{calls}"

@@ -258,7 +258,10 @@ impl Core {
                             id: msg,
                             thread_id: thr.clone(),
                             role: messages::Role::User,
-                            body: messages::MessageBody::text(saved_text),
+                            body: messages::MessageBody {
+                                tainted: origin.tainted.then_some(true),
+                                ..messages::MessageBody::text(saved_text)
+                            },
                         },
                     )?;
                     messages::insert(
@@ -759,6 +762,8 @@ impl Core {
                 let mut thread = Thread::default();
                 for m in pages.into_iter().rev().flatten() {
                     if m.id == skip {
+                        // Written by a tainted coordinator: the member starts tainted.
+                        thread.tainted |= m.body.tainted == Some(true);
                         continue;
                     }
                     if m.role == messages::Role::System {

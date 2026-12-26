@@ -115,10 +115,13 @@ impl Core {
             .read(move |c| {
                 let team = projects::team_of(c, &p)?;
                 let task = tasks::get(c, &task_id)?;
+                let allowed = projects::agents_of(c, &p)?;
                 let names = match &team {
                     Some(t) => t
                         .members
                         .iter()
+                        // Taken out of the project after the team was set.
+                        .filter(|(id, _)| allowed.contains(id))
                         .map(|(id, role)| {
                             let name: String =
                                 c.query_row("SELECT name FROM agents WHERE id = ?1", [id], |r| {
@@ -195,13 +198,14 @@ impl Core {
         self: &Arc<Self>,
         t: &TeamCtx,
         call: &ToolCall,
+        tainted: bool,
         cancel: &CancellationToken,
     ) -> ToolOutput {
         let Ok(args) = &call.input else {
             return refuse("invalid_tool_arguments");
         };
         match call.name.as_str() {
-            "team_delegate" => self.team_delegate(t, args).await,
+            "team_delegate" => self.team_delegate(t, args, tainted).await,
             "team_wait" => self.team_wait(t, args, cancel).await,
             "team_report" => {
                 let summary = args["summary"].as_str().unwrap_or_default().to_owned();
@@ -224,7 +228,12 @@ impl Core {
         }
     }
 
-    async fn team_delegate(self: &Arc<Self>, t: &TeamCtx, args: &Value) -> ToolOutput {
+    async fn team_delegate(
+        self: &Arc<Self>,
+        t: &TeamCtx,
+        args: &Value,
+        tainted: bool,
+    ) -> ToolOutput {
         let who = args["member"]
             .as_str()
             .unwrap_or_default()
@@ -265,6 +274,7 @@ impl Core {
             depth: t.depth + 1,
             principal: t.principal.clone(),
             trigger: "delegation".into(),
+            tainted,
         };
         match self
             .start_turn(
@@ -324,12 +334,13 @@ impl Core {
         };
         let deadline = tokio::time::Instant::now() + timeout;
         let rows = loop {
-            let q = ids.clone();
+            let (q, root) = (ids.clone(), t.root_id.clone());
             let rows = match self
                 .store
                 .read(move |c| {
                     q.iter()
-                        .map(|id| tasks::get(c, id))
+                        // Only this request's tasks: another conversation's stay unknown.
+                        .map(|id| Ok(tasks::get(c, id)?.filter(|r| r.root_id == root)))
                         .collect::<rusqlite::Result<Vec<_>>>()
                 })
                 .await
@@ -470,7 +481,7 @@ impl Core {
             return Err(ApiError::new("project_archived"));
         }
         let agent = match (team, agents.as_slice()) {
-            (Some(t), _) => t.coordinator_id,
+            (Some(t), a) if a.contains(&t.coordinator_id) => t.coordinator_id,
             (None, [only]) => only.clone(),
             _ => return Err(ApiError::new("project_needs_team")),
         };

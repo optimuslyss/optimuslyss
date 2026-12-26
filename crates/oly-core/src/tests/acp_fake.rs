@@ -20,6 +20,7 @@ import json, sys, os
 def send(m):
     sys.stdout.write(json.dumps(m) + "\n"); sys.stdout.flush()
 log = open(os.path.join(os.getcwd(), "acp-calls.log"), "a")
+log.write("env " + json.dumps({k: os.environ.get(k) for k in ("OPENCODE_CONFIG_CONTENT", "OPENCODE_DISABLE_PROJECT_CONFIG", "XDG_STATE_HOME")}) + "\n"); log.flush()
 for line in sys.stdin:
     m = json.loads(line)
     meth, mid = m.get("method"), m.get("id")
@@ -157,6 +158,28 @@ async fn an_acp_turn_streams_resumes_and_asks_the_owner_before_a_command() {
         "{calls}"
     );
     assert!(calls.contains("\"name\": \"Authorization\""), "{calls}");
+    // OpenCode runs commands and edits without asking unless it is told to ask,
+    // and the folder's own configuration could say otherwise.
+    let env = calls.lines().find_map(|l| l.strip_prefix("env ")).unwrap();
+    let env: serde_json::Value = serde_json::from_str(env).unwrap();
+    assert_eq!(env["OPENCODE_DISABLE_PROJECT_CONFIG"], "1");
+    assert!(env["XDG_STATE_HOME"].is_string(), "never the owner's");
+    let conf: serde_json::Value =
+        serde_json::from_str(env["OPENCODE_CONFIG_CONTENT"].as_str().unwrap()).unwrap();
+    let rule = |action: &str, rules: &serde_json::Value| {
+        let rules = rules.as_array().unwrap();
+        let last = rules
+            .iter()
+            .rfind(|r| (r["action"] == action || r["action"] == "*") && r["resource"] == "*");
+        last.unwrap()["effect"].as_str().unwrap().to_owned()
+    };
+    for rules in [
+        &conf["permissions"],
+        &conf["agents"]["build"]["permissions"],
+    ] {
+        assert_eq!(rule("shell", rules), "deny", "the agent may not run any");
+        assert_eq!(rule("edit", rules), "ask");
+    }
     assert!(
         calls.contains("reply {\"outcome\": {\"optionId\": \"deny\", \"outcome\": \"selected\"}}"),
         "{calls}"
