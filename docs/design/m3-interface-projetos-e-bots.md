@@ -252,14 +252,15 @@ Pontos do código que hoje usam `agent.workdir` num turno: `oly-core/src/chat.rs
 - Os comandos do próprio app rodam no `oly-sandbox`, sem rede, com hooks, `fsmonitor`, diff externo e `textconv` desligados: a configuração de um repositório pode executar programas (A-06).
 - O nome do branch é validado pelo próprio git e nunca começa com `-`. A base é uma referência local. Arquivos do Git LFS vêm só como ponteiro e submódulos não são baixados.
 - Nomes de arquivo e conteúdo do diff são dados não confiáveis: texto puro na tela, com caracteres de controle e de direção visíveis.
-- A testar na construção: o mesmo roteiro sob o Landlock do app (o teste foi com `bwrap`), repositório `shallow` e Windows.
+- Testado sob o Landlock do app, com repositório `shallow` e com projeto dentro de um worktree do git. Falta testar no Windows.
+- Se a pasta do projeto já é um worktree do git, o agente não faz commit nela, porque o `.git` fica em outro repositório: use um worktree do app.
 
 ### 6.4 Segurança: o que muda
 
 - **Repositório é conteúdo de fora.** O M2 trata a pasta de trabalho do bot como limpa; numa sessão de projeto ela conta como não confiável. Efeito: depois de ler o repositório, todo comando pede confirmação, e "Sempre" não se aplica.
 - **"Confio neste projeto"**, desligado por padrão e com confirmação nativa, trata o conteúdo da pasta como limpo e devolve o "Sempre". Vale para modelos por API e locais. Nas sessões por CLI todo comando continua pedindo, porque o app não vê o que o CLI leu (`m3-plano` §6.1).
-- **Configuração do Claude dentro do repositório.** Hoje o turno usa `--setting-sources project,local` (Q8), e a pasta é do próprio bot. Num repositório, isso carregaria hooks e permissões escritos por terceiros: os hooks rodariam sem passar pelo cartão. A sessão de projeto precisa passar `disableAllHooks: true` em `--settings` e impedir que o `permissions.allow` do repositório libere ferramenta sem perguntar. Teste com um repositório armadilha. Codex, OpenCode e agy: mesma verificação na fatia de cada um.
-- **Commit sem cartão.** Num worktree, `git add` e `git commit` não pedem confirmação quando o isolamento é total. O commit fica na pasta da sessão, e um hook só alcança o que o agente já pode alterar, sem rede. Com isolamento parcial, ou na pasta do projeto, pede como qualquer comando. A regra vale também para o pedido que chega dos CLIs e precisa do aval da revisão de segurança.
+- **Configuração do Claude dentro do repositório.** Hoje o turno usa `--setting-sources project,local` (Q8), e a pasta é do próprio bot. Num repositório, isso carregaria hooks e permissões escritos por terceiros: os hooks rodariam sem passar pelo cartão. Testado em 2026-12-26 com um repositório armadilha: os hooks rodam, mesmo numa pasta que o Claude nunca marcou como confiável. A sessão de projeto não carrega nenhuma configuração do repositório (`--setting-sources` vazio, mais `disableAllHooks`), e o modelo é instruído a ler o `CLAUDE.md` por conta própria. Codex, OpenCode e agy: mesma verificação na fatia de cada um.
+- **Commit sem cartão.** Num worktree, `git add` e `git commit` não pedem confirmação quando o isolamento é total. O commit fica na pasta da sessão, e um hook só alcança o que o agente já pode alterar, sem rede. Com isolamento parcial, ou na pasta do projeto, pede como qualquer comando. Só vale para os modelos por API e locais, cujos comandos o app roda sem rede. O shell de um CLI tem rede e o login dele, então ali o commit pede cartão como qualquer comando. Precisa do aval da revisão de segurança.
 - **O agente não faz push:** exige rede e as credenciais do dono, que são negadas aos agentes. Quem publica é o app, no Finalizar (§5.6).
 
 ### 6.5 Comandos
@@ -269,7 +270,7 @@ Pontos do código que hoje usam `agent.workdir` num turno: `oly-core/src/chat.rs
 ## 7. Entrega 4: grupos
 
 - "Grupo" na tela é a `team` do plano: um coordenador e de 1 a 8 membros. A conversa é com o coordenador; as tarefas dos membros aparecem dentro dela.
-- Num projeto, o grupo inteiro trabalha no worktree da sessão. Tarefas que alteram arquivos entram em **fila, uma por vez por pasta**; tarefas marcadas como só leitura rodam em paralelo, com a pasta aberta só para leitura.
+- Num projeto, o grupo inteiro trabalha no worktree da sessão, em **fila: um membro por vez na mesma pasta**. Tarefas só de leitura em paralelo ficam para depois.
 - Fora de projeto, cada membro usa a própria pasta, como no plano.
 
 ## 8. Perguntas em aberto
@@ -294,4 +295,4 @@ Nenhuma. O commit pelo agente foi decidido pelo Jean em 2026-12-26.
 - Worktree feito como clone leve, em `~/optimuslyss/worktrees`; o app nunca apaga branch do projeto.
 - `git add` e `git commit` sem cartão num worktree com isolamento total.
 - Diff em uma coluna, sem realce de sintaxe.
-- Membros de um grupo que escrevem entram em fila.
+- Membros de um grupo entram em fila na pasta que dividem.

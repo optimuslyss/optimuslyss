@@ -121,7 +121,13 @@ fn failed(r: &ShellResult) -> ApiError {
     tracing::warn!(ended = ?r.ended, stderr = %line.unwrap_or_default(), "git failed");
     ApiError::new("git_failed").with_param(
         "detail",
-        crate::grants::visible(&line.unwrap_or_default().chars().take(200).collect::<String>()),
+        crate::grants::visible(
+            &line
+                .unwrap_or_default()
+                .chars()
+                .take(200)
+                .collect::<String>(),
+        ),
     )
 }
 
@@ -268,7 +274,13 @@ impl Git {
     /// The commit of a local branch, or of `HEAD`.
     async fn commit_of(&self, repo: &Repo, name: &str) -> Result<Option<String>, ApiError> {
         let spec = format!("{name}^{{commit}}");
-        let args = ["rev-parse", "--verify", "--quiet", "--end-of-options", &spec];
+        let args = [
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            "--end-of-options",
+            &spec,
+        ];
         let r = self.try_run(&repo.root, &args, Self::reads(repo)).await?;
         Ok((r.ended == Ended::Exited(0)).then(|| r.stdout.trim().to_owned()))
     }
@@ -528,11 +540,7 @@ impl Git {
     }
 
     /// The session's commits, newest first.
-    pub async fn commits(
-        &self,
-        repo: &Repo,
-        base: &str,
-    ) -> Result<Vec<Commit>, ApiError> {
+    pub async fn commits(&self, repo: &Repo, base: &str) -> Result<Vec<Commit>, ApiError> {
         let range = format!("{base}..HEAD");
         let args = ["log", MAX_COMMITS, "--format=%H %s", &range, "--"];
         let out = self.run(&repo.root, &args, Self::reads(repo)).await?;
@@ -558,7 +566,9 @@ impl Git {
     ) -> Result<Option<Published>, ApiError> {
         let name = format!("refs/heads/{branch}");
         let args = ["rev-parse", "--verify", "--quiet", &name];
-        let r = self.try_run(&session.root, &args, Self::reads(session)).await?;
+        let r = self
+            .try_run(&session.root, &args, Self::reads(session))
+            .await?;
         if r.ended != Ended::Exited(0) {
             return Ok(None); // the agent deleted or renamed it
         }

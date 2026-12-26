@@ -170,7 +170,11 @@ pub fn turn_args(a: &TurnArgs<'_>) -> Vec<OsString> {
         "--verbose",
         "--include-partial-messages",
         "--setting-sources",
-        if a.foreign_folder { "" } else { "project,local" },
+        if a.foreign_folder {
+            ""
+        } else {
+            "project,local"
+        },
         "--strict-mcp-config",
     ]
     .into_iter()
@@ -187,8 +191,8 @@ pub fn turn_args(a: &TurnArgs<'_>) -> Vec<OsString> {
     v.push(
         json!({ "env": env, "permissions": { "ask": ["Bash"] },
                 "disableAllHooks": a.foreign_folder })
-            .to_string()
-            .into(),
+        .to_string()
+        .into(),
     );
     if a.no_shell {
         v.push("--disallowedTools".into());

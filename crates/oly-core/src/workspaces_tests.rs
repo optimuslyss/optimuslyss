@@ -30,10 +30,20 @@ async fn owner(cwd: &Path, script: &str) -> String {
     let vars = "export GIT_AUTHOR_NAME=Dona GIT_AUTHOR_EMAIL=d@e GIT_COMMITTER_NAME=Dona \
                 GIT_COMMITTER_EMAIL=d@e GIT_CONFIG_GLOBAL=/dev/null;";
     let args = ["-ec".to_owned(), format!("{vars}\n{script}")];
-    let out = oly_sandbox::run_as_owner(Path::new("/bin/sh"), &args, cwd, None, Duration::from_secs(30))
-        .await
-        .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let out = oly_sandbox::run_as_owner(
+        Path::new("/bin/sh"),
+        &args,
+        cwd,
+        None,
+        Duration::from_secs(30),
+    )
+    .await
+    .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8_lossy(&out.stdout).trim().to_owned()
 }
 
@@ -58,7 +68,10 @@ impl Site {
             .await
             .unwrap()
             .row;
-        let provider = t.core.provider_detect_local(None).await.unwrap()[0].row.id.clone();
+        let provider = t.core.provider_detect_local(None).await.unwrap()[0]
+            .row
+            .id
+            .clone();
         Site {
             t,
             dir,
@@ -111,7 +124,13 @@ impl Site {
         ]);
         let sent = self
             .core()
-            .chat_send_with(Some(thread.into()), None, "vai".into(), Some(self.model.clone()), None)
+            .chat_send_with(
+                Some(thread.into()),
+                None,
+                "vai".into(),
+                Some(self.model.clone()),
+                None,
+            )
             .await
             .unwrap();
         self.ended(&sent.task_id).await
@@ -163,7 +182,14 @@ async fn a_direct_session_writes_and_commits_only_in_its_worktree() {
     let shown = s.t.host.confirmations.lock().unwrap().clone();
     assert_eq!(shown.len(), 1, "asked once per project: {shown:?}");
     // Nobody sees the direct agent, and it has no memory tools.
-    assert!(s.core().agent_list(true).await.unwrap().iter().all(|x| x.id != a.agent_id));
+    assert!(
+        s.core()
+            .agent_list(true)
+            .await
+            .unwrap()
+            .iter()
+            .all(|x| x.id != a.agent_id)
+    );
 
     let other = Path::new(&b.workspace.path).join("x.txt");
     let row = s
@@ -187,7 +213,10 @@ async fn a_direct_session_writes_and_commits_only_in_its_worktree() {
     assert!(!other.exists());
     let reqs = s.t.connector.requests();
     let system = reqs[0].system.clone().unwrap();
-    assert!(system.contains("fix-a") && system.contains("Site"), "{system}");
+    assert!(
+        system.contains("fix-a") && system.contains("Site"),
+        "{system}"
+    );
     assert!(reqs[0].tools.iter().all(|t| !t.name.starts_with("memory_")));
 
     if !full_isolation() {
@@ -197,7 +226,10 @@ async fn a_direct_session_writes_and_commits_only_in_its_worktree() {
         &a.thread_id,
         &[
             ("shell_run", json!({"argv": ["git", "add", "-A"]})),
-            ("shell_run", json!({"argv": ["git", "commit", "-qm", "feito pelo agente"]})),
+            (
+                "shell_run",
+                json!({"argv": ["git", "commit", "-qm", "feito pelo agente"]}),
+            ),
         ],
     )
     .await;
@@ -210,13 +242,31 @@ async fn a_direct_session_writes_and_commits_only_in_its_worktree() {
     assert_eq!(owner(&site, "git log -1 --format=%s main").await, "base");
 
     let changes = s.core().workspace_changes(&a.workspace.id).await.unwrap();
-    assert_eq!((changes.total, changes.commits.len(), changes.uncommitted), (1, 1, 0));
+    assert_eq!(
+        (changes.total, changes.commits.len(), changes.uncommitted),
+        (1, 1, 0)
+    );
     assert!(matches!(changes.published, Some(Published::At(_))));
-    let diff = s.core().workspace_diff(&a.workspace.id, "novo.txt").await.unwrap();
+    let diff = s
+        .core()
+        .workspace_diff(&a.workspace.id, "novo.txt")
+        .await
+        .unwrap();
     assert!(diff.unwrap().contains("+oi"));
-    let e = s.core().workspace_diff(&a.workspace.id, "../x").await.unwrap_err();
+    let e = s
+        .core()
+        .workspace_diff(&a.workspace.id, "../x")
+        .await
+        .unwrap_err();
     assert_eq!(e.code, "not_found");
-    assert_eq!(s.core().workspace_changes(&b.workspace.id).await.unwrap().total, 0);
+    assert_eq!(
+        s.core()
+            .workspace_changes(&b.workspace.id)
+            .await
+            .unwrap()
+            .total,
+        0
+    );
 }
 
 /// Any other command asks once the repository was read; in a trusted project it follows the bot's rules.
@@ -227,17 +277,32 @@ async fn a_repository_is_outside_content_until_the_owner_trusts_the_project() {
     let agent = s.core().agent_row(&a.agent_id).await.unwrap();
     for trusted in [false, true] {
         if trusted {
-            let v = s.core().project_access_set(&s.project, true, true).await.unwrap();
+            let v = s
+                .core()
+                .project_access_set(&s.project, true, true)
+                .await
+                .unwrap();
             assert!(v.trusted && v.direct_exec);
         }
         let (_, folder) = s.core().turn_folder(&a.thread_id, &agent).await.unwrap();
         assert_eq!(folder.unwrap().trusted, trusted);
     }
     // Turning the commands off holds for the next turn.
-    s.core().project_access_set(&s.project, false, false).await.unwrap();
-    s.turn(&a.thread_id, &[("shell_run", json!({"argv": ["git", "status"]}))]).await;
+    s.core()
+        .project_access_set(&s.project, false, false)
+        .await
+        .unwrap();
+    s.turn(
+        &a.thread_id,
+        &[("shell_run", json!({"argv": ["git", "status"]}))],
+    )
+    .await;
     assert_ne!(s.steps(&a.thread_id).await[0].0, ToolStatus::Done);
-    let pending = s.core().approval_list(Some(ApprovalStatus::Pending), None).await.unwrap();
+    let pending = s
+        .core()
+        .approval_list(Some(ApprovalStatus::Pending), None)
+        .await
+        .unwrap();
     assert!(pending.is_empty());
 }
 
@@ -267,7 +332,14 @@ async fn a_bots_other_folders_do_not_count_in_a_project() {
         .await
         .unwrap();
     assert_eq!(created.workspace.path, s.dir.join("site").to_string_lossy());
-    let last = s.t.host.confirmations.lock().unwrap().last().unwrap().clone();
+    let last =
+        s.t.host
+            .confirmations
+            .lock()
+            .unwrap()
+            .last()
+            .unwrap()
+            .clone();
     assert!(last.contains("Site"), "{last}");
     s.turn(
         &created.thread_id,
@@ -289,7 +361,10 @@ async fn a_bots_other_folders_do_not_count_in_a_project() {
     assert_eq!(s.t.host.confirmations.lock().unwrap().len(), asked);
     let row = s.core().agent_row(bot).await.unwrap();
     let (path, session) = s.core().turn_folder("thr_de_fora", &row).await.unwrap();
-    assert_eq!((path, session.is_none()), (PathBuf::from(&row.workdir), true));
+    assert_eq!(
+        (path, session.is_none()),
+        (PathBuf::from(&row.workdir), true)
+    );
 }
 
 #[tokio::test]
@@ -307,7 +382,11 @@ async fn a_missing_or_swapped_folder_stops_the_turn() {
         #[cfg(unix)]
         let _ = std::os::unix::fs::symlink(&moved, &path);
     }
-    let e = s.core().workspace_changes(&a.workspace.id).await.unwrap_err();
+    let e = s
+        .core()
+        .workspace_changes(&a.workspace.id)
+        .await
+        .unwrap_err();
     assert_eq!(e.code, "workspace_missing");
 }
 
@@ -321,7 +400,10 @@ async fn removing_a_worktree_keeps_work_and_branch_unless_the_owner_says_so() {
     let v = s.core().workspace_changes(id).await.unwrap();
     assert_eq!(v.files.len(), 1, "{v:?}");
     let e = s.core().workspace_remove(id, false).await.unwrap_err();
-    assert_eq!((e.code.as_str(), e.params["files"].as_str()), ("workspace_has_work", "1"));
+    assert_eq!(
+        (e.code.as_str(), e.params["files"].as_str()),
+        ("workspace_has_work", "1")
+    );
     assert!(path.exists());
     // A turn running in it: not even with `discard`.
     s.t.connector.push_turn(vec![Step::Hang]);
@@ -341,7 +423,10 @@ async fn removing_a_worktree_keeps_work_and_branch_unless_the_owner_says_so() {
     }
     s.core().workspace_remove(id, false).await.unwrap();
     assert!(!path.exists());
-    assert_eq!(owner(&s.dir.join("site"), "git log -1 --format=%s fix-a").await, "um");
+    assert_eq!(
+        owner(&s.dir.join("site"), "git log -1 --format=%s fix-a").await,
+        "um"
+    );
     let row = s.turn(&a.thread_id, &[]).await;
     assert_eq!(row.error_code.as_deref(), Some("workspace_missing"));
     // The project's own folder is never the app's to remove.
@@ -350,7 +435,12 @@ async fn removing_a_worktree_keeps_work_and_branch_unless_the_owner_says_so() {
         .session_create(&s.project, Place::Root, s.direct())
         .await
         .unwrap();
-    assert!(s.core().workspace_remove(&root.workspace.id, true).await.is_err());
+    assert!(
+        s.core()
+            .workspace_remove(&root.workspace.id, true)
+            .await
+            .is_err()
+    );
     assert!(s.dir.join("site/a.txt").exists());
 }
 
@@ -386,12 +476,27 @@ async fn members_share_the_sessions_folder_one_at_a_time() {
     let token = CancellationToken::new();
     let first = s.core().folder_turn("thr_f1", &token).await.unwrap();
     assert!(first.is_some());
-    let wait = tokio::time::timeout(Duration::from_millis(80), s.core().folder_turn("thr_f2", &token));
+    let wait = tokio::time::timeout(
+        Duration::from_millis(80),
+        s.core().folder_turn("thr_f2", &token),
+    );
     assert!(wait.await.is_err(), "the second waits");
     drop(first);
-    assert!(s.core().folder_turn("thr_f2", &token).await.unwrap().is_some());
+    assert!(
+        s.core()
+            .folder_turn("thr_f2", &token)
+            .await
+            .unwrap()
+            .is_some()
+    );
     // The coordinator's own session does not queue.
-    assert!(s.core().folder_turn(&a.thread_id, &token).await.unwrap().is_none());
+    assert!(
+        s.core()
+            .folder_turn(&a.thread_id, &token)
+            .await
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[cfg(unix)]
@@ -404,11 +509,21 @@ async fn finishing_a_worktree_opens_one_pull_request() {
     let path = PathBuf::from(&a.workspace.path);
     let site = s.dir.join("site");
     let finish = async |title: &str| s.core().workspace_finish(id, title, "corpo\n--web").await;
-    assert_eq!(finish("Título").await.unwrap_err().code, "nothing_to_publish");
+    assert_eq!(
+        finish("Título").await.unwrap_err().code,
+        "nothing_to_publish"
+    );
     owner(&path, "echo 1 > n.txt; git add -A; git commit -qm um").await;
     assert_eq!(finish("Título").await.unwrap_err().code, "remote_missing");
-    owner(&site, "git remote add origin https://gitlab.com/dona/site.git").await;
-    assert_eq!(finish("Título").await.unwrap_err().code, "remote_not_github");
+    owner(
+        &site,
+        "git remote add origin https://gitlab.com/dona/site.git",
+    )
+    .await;
+    assert_eq!(
+        finish("Título").await.unwrap_err().code,
+        "remote_not_github"
+    );
     let bare = s.dir.join("remoto.git");
     owner(
         &site,
@@ -436,25 +551,46 @@ async fn finishing_a_worktree_opens_one_pull_request() {
     assert_eq!(finish("Título").await.unwrap_err().code, "gh_logged_out");
     std::fs::write(s.dir.join("logado"), "").unwrap();
     assert_eq!(finish("  ").await.unwrap_err().code, "invalid_params");
-    s.t.host.answer.store(false, std::sync::atomic::Ordering::SeqCst);
-    assert_eq!(finish("Título").await.unwrap_err().code, "confirmation_cancelled");
-    assert_eq!(owner(&bare, "git branch --list").await, "", "nothing was sent");
-    s.t.host.answer.store(true, std::sync::atomic::Ordering::SeqCst);
+    s.t.host
+        .answer
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(
+        finish("Título").await.unwrap_err().code,
+        "confirmation_cancelled"
+    );
+    assert_eq!(
+        owner(&bare, "git branch --list").await,
+        "",
+        "nothing was sent"
+    );
+    s.t.host
+        .answer
+        .store(true, std::sync::atomic::Ordering::SeqCst);
 
     // A hook of the project does not run with the owner's login.
     let hook = site.join(".git/hooks/pre-push");
-    std::fs::write(&hook, format!("#!/bin/sh\ntouch {}/RODOU\n", s.dir.display())).unwrap();
+    std::fs::write(
+        &hook,
+        format!("#!/bin/sh\ntouch {}/RODOU\n", s.dir.display()),
+    )
+    .unwrap();
     std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
     let done = finish("--web Título").await.unwrap();
     assert_eq!(done.pr_number, Some(7));
-    assert_eq!(done.pr_url.as_deref(), Some("https://github.com/dona/site/pull/7"));
+    assert_eq!(
+        done.pr_url.as_deref(),
+        Some("https://github.com/dona/site/pull/7")
+    );
     let log = std::fs::read_to_string(s.dir.join("gh.log")).unwrap();
     let created: Vec<&str> = log.lines().filter(|l| l.starts_with("pr create")).collect();
     assert_eq!(
         created,
         ["pr create --repo dona/site --head=fix-a --title=--web Título --body-file -"]
     );
-    assert_eq!(std::fs::read_to_string(s.dir.join("corpo.txt")).unwrap(), "corpo\n--web");
+    assert_eq!(
+        std::fs::read_to_string(s.dir.join("corpo.txt")).unwrap(),
+        "corpo\n--web"
+    );
     assert_eq!(owner(&bare, "git log -1 --format=%s fix-a").await, "um");
     assert!(!s.dir.join("RODOU").exists());
 

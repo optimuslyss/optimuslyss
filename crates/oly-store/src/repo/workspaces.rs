@@ -94,7 +94,11 @@ pub fn get(conn: &Connection, id: &str) -> rusqlite::Result<Option<WorkspaceRow>
 /// The folder of a thread, removed or not; `None` for a conversation without one.
 pub fn of_thread(conn: &Connection, thread_id: &str) -> rusqlite::Result<Option<WorkspaceRow>> {
     conn.query_row(
-        &[COLUMNS, " JOIN threads t ON t.workspace_id = w.id WHERE t.id = ?1"].concat(),
+        &[
+            COLUMNS,
+            " JOIN threads t ON t.workspace_id = w.id WHERE t.id = ?1",
+        ]
+        .concat(),
         [thread_id],
         row,
     )

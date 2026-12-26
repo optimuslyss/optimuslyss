@@ -181,6 +181,10 @@ fn a_session_keeps_its_folder_and_the_direct_agent_stays_out_of_lists() {
         (t.branch.as_deref(), t.project_id.as_deref(), t.direct),
         (Some("fix-login"), Some("prj1"), true)
     );
+    assert_eq!(t.agent_id.as_deref(), Some("agt_direct"));
+    // A delegated task's thread is not one of the owner's conversations.
+    threads::create_in(&c, "thr3", &bot, Some("prj1"), "team").unwrap();
+    assert_eq!(threads::list_page(&c, None, 10).unwrap().items.len(), 2);
 
     // A removed folder leaves the list and frees its path; the thread still names it.
     assert!(workspaces::set_removed(&c, "wsp2").unwrap());

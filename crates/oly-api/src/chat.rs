@@ -147,6 +147,21 @@ pub struct ThreadSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     pub pending_approvals: Option<u32>,
+    /// A project session (M3): its project and folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub project_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub workspace_id: Option<String>,
+    /// The worktree's branch; absent in the project's own folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub branch: Option<String>,
+    /// The session uses a model with no bot: its agent is in no list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub direct: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -254,8 +269,12 @@ pub async fn thread_list(
                 updated_at: t.updated_at,
                 last_model: t.last_model,
                 busy: t.busy,
-                agent_id: None,
-                pending_approvals: None,
+                agent_id: t.agent_id,
+                pending_approvals: Some(t.pending_approvals),
+                project_id: t.project_id,
+                workspace_id: t.workspace_id,
+                branch: t.branch,
+                direct: Some(t.direct),
             })
             .collect(),
         next_cursor: page.next_cursor,

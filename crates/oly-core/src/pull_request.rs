@@ -23,9 +23,13 @@ pub const MAX_BODY: usize = 20_000;
 
 /// `owner/repo` of a GitHub address, in the forms git accepts.
 fn github_repo(url: &str) -> Option<String> {
-    let path = ["https://github.com/", "git@github.com:", "ssh://git@github.com/"]
-        .iter()
-        .find_map(|p| url.strip_prefix(p))?;
+    let path = [
+        "https://github.com/",
+        "git@github.com:",
+        "ssh://git@github.com/",
+    ]
+    .iter()
+    .find_map(|p| url.strip_prefix(p))?;
     let path = path.trim_end_matches('/');
     let path = path.strip_suffix(".git").unwrap_or(path);
     let (owner, repo) = path.split_once('/')?;
@@ -160,7 +164,9 @@ impl Core {
 
         if let Some(n) = w.pr_number {
             let n = n.to_string();
-            let args = ["pr", "view", &n, "--repo", &repo, "--json", "state", "--jq", ".state"];
+            let args = [
+                "pr", "view", &n, "--repo", &repo, "--json", "state", "--jq", ".state",
+            ];
             let open = self.as_owner(&gh, &args, &project.root, None).await?;
             if String::from_utf8_lossy(&open.stdout).trim() == "OPEN" {
                 self.audit_project("workspace.push", &branch).await?;
@@ -169,7 +175,16 @@ impl Core {
         }
         let title = format!("--title={title}");
         let head = format!("--head={branch}");
-        let args = ["pr", "create", "--repo", &repo, &head, &title, "--body-file", "-"];
+        let args = [
+            "pr",
+            "create",
+            "--repo",
+            &repo,
+            &head,
+            &title,
+            "--body-file",
+            "-",
+        ];
         let body = Some(body.to_owned());
         let made = self.as_owner(&gh, &args, &project.root, body).await?;
         if !made.status.success() {

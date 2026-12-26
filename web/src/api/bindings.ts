@@ -713,6 +713,18 @@ export type ExecGrant = {
 	allow: string[],
 };
 
+export type FileChange = {
+	/**  Untrusted text: show it as text. */
+	path: string,
+	old_path: string | null,
+	status: FileStatus,
+	/**  `None`: a binary file. */
+	added: number | null,
+	removed: number | null,
+};
+
+export type FileStatus = "added" | "modified" | "deleted" | "renamed";
+
 export type FolderGrant = {
 	/**  Canonical absolute path, shown with `~`. The most specific folder wins. */
 	path: string,
@@ -1226,6 +1238,21 @@ export type Project = {
 	failed_tasks: number,
 };
 
+export type ProjectAccess = {
+	/**  The folder's content counts as clean ("Confio neste projeto"). */
+	trusted: boolean,
+	/**  A session with no bot was made here already. */
+	direct_ready: boolean,
+	/**  Such sessions may run commands and commit. */
+	direct_exec: boolean,
+};
+
+export type ProjectAccessSetParams = {
+	project_id: string,
+	trusted: boolean,
+	direct_exec: boolean,
+};
+
 export type ProjectAgentsSetParams = {
 	project_id: string,
 	/**  The whole list of authorised bots; it grants no folder. */
@@ -1324,6 +1351,13 @@ export type ProviderStatusChange = {
 	detail: string | null,
 };
 
+/**  Whether the session's commits are in the project's repository. */
+export type PublishState = "published" | 
+/**  Someone else moved the branch there: nothing was overwritten. */
+"moved" | 
+/**  The branch is checked out in the project's folder. */
+"checked_out";
+
 /**
  *  Reasoning level chosen per message (HUB-05). `None` at the call site means
  *  the model's default. Each wire format maps it (see `docs/arquitetura/m1-plano.md`).
@@ -1380,6 +1414,34 @@ export type SecretPatch = {
 	name: string,
 	value: string | null,
 };
+
+export type SessionCreateParams = {
+	project_id: string,
+	place: SessionPlace,
+	who: SessionWho,
+};
+
+/**  The conversation to open; its folder never changes. */
+export type SessionCreated = {
+	thread_id: string,
+	agent_id: string,
+	workspace: Workspace,
+};
+
+export type SessionPlace = 
+/**  The project's own folder. */
+{ kind: "root" } | 
+/**  A new worktree with a new branch, from a local branch. */
+{ kind: "new"; branch: string; base: string } | { kind: "existing"; workspace_id: string };
+
+export type SessionWho = 
+/**
+ *  A model with no bot. `allow_commands` ("rodar comandos e fazer commit")
+ *  counts only on the first one of a project; later, `project.access_set`.
+ */
+{ kind: "model"; model: ModelRef; allow_commands: boolean } | { kind: "bot"; agent_id: string } | 
+/**  The project's team, through its coordinator (`project_needs_team` without one). */
+{ kind: "team" };
 
 /**
  *  Instance settings that the core needs (C-25, C-26). Display preferences
@@ -1591,6 +1653,13 @@ export type ThreadSummary = {
 	agent_id?: string | null,
 	/**  A tool call of this thread waits for an approval (M2). */
 	pending_approvals?: number | null,
+	/**  A project session (M3): its project and folder. */
+	project_id?: string | null,
+	workspace_id?: string | null,
+	/**  The worktree's branch; absent in the project's own folder. */
+	branch?: string | null,
+	/**  The session uses a model with no bot: its agent is in no list. */
+	direct?: boolean | null,
 };
 
 export type TimelineEntry = {
@@ -1796,6 +1865,88 @@ export type Vendor = "anthropic" | "openai" | "gemini" | "openrouter" |
 /**  Agent CLIs (M3, SRS §8.1): only ever an agent runtime, never a `ModelProvider`. */
 "claude_code" | "codex" | "opencode" | "antigravity";
 
+/**  A folder a project's sessions work in. */
+export type Workspace = {
+	id: string,
+	project_id: string,
+	/**  `false`: the project's own folder. */
+	worktree: boolean,
+	/**  `~` for the home. */
+	path: string,
+	/**  Worktrees only. */
+	branch: string | null,
+	base: string | null,
+	pr_number: number | null,
+	pr_url: string | null,
+};
+
+export type WorkspaceChanges = {
+	/**
+	 *  Since the session started (worktree) or since the last commit (project's
+	 *  folder); at most 500 of `total`.
+	 */
+	files: FileChange[],
+	total: number,
+	/**  The session's commits, newest first, at most 100. Worktrees only. */
+	commits: WorkspaceCommit[],
+	/**  Files not committed yet: `workspace.finish` does not send them. */
+	uncommitted: number,
+	/**  `None` with no commit, or while a turn runs. */
+	published: PublishState | null,
+};
+
+export type WorkspaceCommit = {
+	sha: string,
+	/**  Untrusted text. */
+	subject: string,
+};
+
+export type WorkspaceDiff = {
+	/**
+	 *  Unified diff from the first `@@`, untrusted text. Empty for a binary file or a
+	 *  rename alone; `None` when it is too long to show.
+	 */
+	text: string | null,
+};
+
+export type WorkspaceDiffParams = {
+	workspace_id: string,
+	/**  A path of `workspace.changes`. */
+	path: string,
+};
+
+export type WorkspaceFinishParams = {
+	workspace_id: string,
+	/**  1 to 200 characters. */
+	title: string,
+	/**  Markdown, up to 20,000 characters. Both count only when the pull request opens. */
+	body: string,
+};
+
+export type WorkspaceList = {
+	/**  The project's own folder first (once a session used it), then the newest. */
+	workspaces: Workspace[],
+	/**
+	 *  Local branches, the checked out one first; empty when the repository has no
+	 *  commit yet. `None`: the folder is not a repository, or there is no git here,
+	 *  so there are no worktrees and no changes to show.
+	 */
+	branches: string[] | null,
+};
+
+export type WorkspaceRef = {
+	workspace_id: string,
+};
+
+export type WorkspaceRemoveParams = {
+	workspace_id: string,
+	/**
+	 *  Without it, work that only the folder has is refused (`workspace_has_work`,
+	 *  with `files` and `commits`).
+	 */
+	discard: boolean,
+};
+
 /** One way to reach the core: Tauri IPC or JSON-RPC over WebSocket. */
 export interface Transport {
   call<T>(method: string, command: string, params: unknown): Promise<T>;
@@ -1877,6 +2028,14 @@ export function commands(t: Transport) {
     teamGet: (params: ProjectRef) => t.call<TeamView>("team.get", "team_get", params),
     teamSet: (params: TeamSetParams) => t.call<TeamView>("team.set", "team_set", params),
     taskList: (params: TaskListParams) => t.call<TaskList>("task.list", "task_list", params),
+    sessionCreate: (params: SessionCreateParams) => t.call<SessionCreated>("session.create", "session_create", params),
+    workspaceList: (params: ProjectRef) => t.call<WorkspaceList>("workspace.list", "workspace_list", params),
+    workspaceChanges: (params: WorkspaceRef) => t.call<WorkspaceChanges>("workspace.changes", "workspace_changes", params),
+    workspaceDiff: (params: WorkspaceDiffParams) => t.call<WorkspaceDiff>("workspace.diff", "workspace_diff", params),
+    workspaceFinish: (params: WorkspaceFinishParams) => t.call<Workspace>("workspace.finish", "workspace_finish", params),
+    workspaceRemove: (params: WorkspaceRemoveParams) => t.call<Empty>("workspace.remove", "workspace_remove", params),
+    projectAccessGet: (params: ProjectRef) => t.call<ProjectAccess>("project.access_get", "project_access_get", params),
+    projectAccessSet: (params: ProjectAccessSetParams) => t.call<ProjectAccess>("project.access_set", "project_access_set", params),
     appSubscribe: (params: SubscribeParams, onEvent: (event: CoreEvent) => void) => t.stream<Subscription>("app.subscribe", "app_subscribe", params, onEvent),
   };
 }

@@ -77,6 +77,14 @@
     "allow-team-get",
     "allow-team-set",
     "allow-task-list",
+    "allow-session-create",
+    "allow-workspace-list",
+    "allow-workspace-changes",
+    "allow-workspace-diff",
+    "allow-workspace-finish",
+    "allow-workspace-remove",
+    "allow-project-access-get",
+    "allow-project-access-set",
     "allow-app-subscribe"
   ]
 }

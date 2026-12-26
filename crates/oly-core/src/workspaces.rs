@@ -111,7 +111,13 @@ fn missing(path: &str) -> ApiError {
 fn slug(name: &str) -> String {
     let s: String = name
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_') { c } else { '-' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '_') {
+                c
+            } else {
+                '-'
+            }
+        })
         .take(60)
         .collect();
     let s = s.trim_matches(['-', '.']).to_owned();
@@ -142,7 +148,10 @@ impl Core {
         open.then_some((git, repo))
     }
 
-    pub(crate) async fn project_row(&self, id: &str) -> Result<(ProjectRow, ProjectAccess), ApiError> {
+    pub(crate) async fn project_row(
+        &self,
+        id: &str,
+    ) -> Result<(ProjectRow, ProjectAccess), ApiError> {
         let id = id.to_owned();
         self.store
             .read(move |c| Ok(projects::get(c, &id)?.zip(workspaces::access(c, &id)?)))
@@ -242,7 +251,11 @@ impl Core {
         Ok((rows, info))
     }
 
-    pub(crate) async fn confirm(&self, title: (&str, &str), message: (String, String)) -> Result<(), ApiError> {
+    pub(crate) async fn confirm(
+        &self,
+        title: (&str, &str),
+        message: (String, String),
+    ) -> Result<(), ApiError> {
         let pt = self.locale().starts_with("pt");
         let (title, message) = if pt {
             (title.0, message.0)
@@ -256,12 +269,19 @@ impl Core {
         }
     }
 
-    pub(crate) async fn audit_project(&self, action: &'static str, project: &str) -> Result<(), ApiError> {
+    pub(crate) async fn audit_project(
+        &self,
+        action: &'static str,
+        project: &str,
+    ) -> Result<(), ApiError> {
         let (log, name) = (self.audit_log()?, project.to_owned());
         self.store
             .write(move |tx| {
-                log.append(tx, &crate::audit::owner(None, action, "permissions", &name, None))
-                    .map(|_| ())
+                log.append(
+                    tx,
+                    &crate::audit::owner(None, action, "permissions", &name, None),
+                )
+                .map(|_| ())
             })
             .await
             .map_err(store_err)
@@ -286,7 +306,10 @@ impl Core {
         }
         let (name, folder) = (visible(&project.name), visible(&tilde(&project.root_path)));
         let commands = if exec {
-            ("\n\n• rodar comandos e fazer commit", "\n\n• run commands and commit")
+            (
+                "\n\n• rodar comandos e fazer commit",
+                "\n\n• run commands and commit",
+            )
         } else {
             ("", "")
         };
@@ -338,7 +361,11 @@ impl Core {
     }
 
     /// The bot, authorised in the project: the first time, the owner confirms it.
-    async fn project_bot(&self, project: &ProjectRow, agent_id: String) -> Result<String, ApiError> {
+    async fn project_bot(
+        &self,
+        project: &ProjectRow,
+        agent_id: String,
+    ) -> Result<String, ApiError> {
         let agent = self.agent_row(&agent_id).await?;
         if agent.direct {
             return Err(not_found("agent"));
@@ -374,7 +401,10 @@ impl Core {
         let (id, pid, path) = (new_id("wsp"), project.id.clone(), project.root_path.clone());
         self.store
             .write(move |tx| {
-                if let Some(w) = workspaces::list(tx, &pid)?.into_iter().find(|w| !w.worktree) {
+                if let Some(w) = workspaces::list(tx, &pid)?
+                    .into_iter()
+                    .find(|w| !w.worktree)
+                {
                     return Ok(w);
                 }
                 workspaces::insert(tx, &id, &pid, &path, None)?;
@@ -706,7 +736,8 @@ impl Core {
         let files = git.changes(&repo, None, &tmp.0).await?.len();
         let base = w.base_sha.as_deref().unwrap_or_default();
         let commits = git.commits(&repo, base).await?.len();
-        let safe = commits == 0 || matches!(self.workspace_publish(w).await?, Some(Published::At(_)));
+        let safe =
+            commits == 0 || matches!(self.workspace_publish(w).await?, Some(Published::At(_)));
         Ok((files, if safe { 0 } else { commits }))
     }
 
@@ -740,11 +771,17 @@ impl Core {
         let mut wider = (String::new(), String::new());
         if trusted && !old.trusted {
             wider.0.push_str("\n• o conteúdo da pasta conta como confiável: \"Sempre\" volta a valer depois que ela é lida");
-            wider.1.push_str("\n• the folder's content counts as trusted: \"Always\" holds after it is read");
+            wider.1.push_str(
+                "\n• the folder's content counts as trusted: \"Always\" holds after it is read",
+            );
         }
         if direct_exec && !old.direct_exec && old.direct_ready {
-            wider.0.push_str("\n• os modelos podem rodar comandos e fazer commit");
-            wider.1.push_str("\n• the models may run commands and commit");
+            wider
+                .0
+                .push_str("\n• os modelos podem rodar comandos e fazer commit");
+            wider
+                .1
+                .push_str("\n• the models may run commands and commit");
         }
         if !wider.0.is_empty() {
             self.confirm(

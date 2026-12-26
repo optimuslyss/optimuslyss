@@ -141,7 +141,10 @@ fn find<'a>(c: &'a [Change], path: &str) -> &'a Change {
 #[tokio::test]
 async fn an_agent_commits_rebases_and_deletes_branches_in_its_own_worktree() {
     let f = Fixture::new().await;
-    f.write("site/.git/hooks/pre-commit", "#!/bin/sh\necho passou > hook.log\n");
+    f.write(
+        "site/.git/hooks/pre-commit",
+        "#!/bin/sh\necho passou > hook.log\n",
+    );
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -164,13 +167,26 @@ async fn an_agent_commits_rebases_and_deletes_branches_in_its_own_worktree() {
         )
         .await;
     assert_eq!((r.ended, r.stderr.as_str()), (Ended::Exited(0), ""));
-    assert_eq!(f.read("wt/fix-a/hook.log"), "passou\n", "the project's hook ran");
+    assert_eq!(
+        f.read("wt/fix-a/hook.log"),
+        "passou\n",
+        "the project's hook ran"
+    );
 
     let site = f.dir.join("site").display().to_string();
     for (what, script) in [
-        ("move main", format!("git --git-dir={site}/.git update-ref refs/heads/main HEAD")),
-        ("project config", format!("git --git-dir={site}/.git config core.fsmonitor x")),
-        ("project hook", format!("echo x > {site}/.git/hooks/post-commit")),
+        (
+            "move main",
+            format!("git --git-dir={site}/.git update-ref refs/heads/main HEAD"),
+        ),
+        (
+            "project config",
+            format!("git --git-dir={site}/.git config core.fsmonitor x"),
+        ),
+        (
+            "project hook",
+            format!("echo x > {site}/.git/hooks/post-commit"),
+        ),
         ("project objects", format!("rm -rf {site}/.git/objects/*")),
         ("project folder", format!("echo x > {site}/x.txt")),
         ("other session", "echo x > ../fix-b/x.txt".into()),
@@ -193,11 +209,7 @@ async fn an_agent_commits_rebases_and_deletes_branches_in_its_own_worktree() {
     assert_ne!(first, second);
     assert_eq!(f.at("site", &["rev-parse", "fix-a"]).await.trim(), second);
     assert_eq!(f.at("site", &["rev-parse", "main"]).await.trim(), base);
-    let commits = f
-        .git
-        .commits(&f.repo("wt/fix-a"), &base)
-        .await
-        .unwrap();
+    let commits = f.git.commits(&f.repo("wt/fix-a"), &base).await.unwrap();
     assert_eq!(commits[0].subject, "trocado");
 }
 
@@ -214,7 +226,10 @@ async fn publishing_never_overwrites_the_owner() {
     f.at("site", &["switch", "--quiet", "fix"]).await;
     f.write("wt/fix/n.txt", "2");
     f.commit("wt/fix", "dois").await;
-    assert_eq!(f.publish("fix", Some(&at)).await, Some(Published::CheckedOut));
+    assert_eq!(
+        f.publish("fix", Some(&at)).await,
+        Some(Published::CheckedOut)
+    );
     // The owner commits on it.
     f.write("site/meu.txt", "meu");
     f.commit("site", "meu").await;
@@ -242,7 +257,10 @@ async fn changes_show_commits_edits_and_new_files_with_any_name() {
         ('M', Some((2, 1)))
     );
     assert_eq!(find(&c, "fica.txt").status, 'M');
-    assert_eq!((find(&c, odd).status, find(&c, odd).lines), ('A', Some((1, 0))));
+    assert_eq!(
+        (find(&c, odd).status, find(&c, odd).lines),
+        ('A', Some((1, 0)))
+    );
     assert_eq!(find(&c, "foto.bin").lines, None);
     // Since the last commit: without the committed one.
     assert_eq!(f.changes("wt/fix", None).await.len(), 3);
@@ -257,7 +275,10 @@ async fn changes_show_commits_edits_and_new_files_with_any_name() {
         .await
         .unwrap()
         .unwrap();
-    assert!(diff.starts_with("@@ ") && diff.contains("\n-dois\n+DOIS\n"), "{diff}");
+    assert!(
+        diff.starts_with("@@ ") && diff.contains("\n-dois\n+DOIS\n"),
+        "{diff}"
+    );
     f.write("wt/fix/a.txt", &"linha\n".repeat(MAX_DIFF_LINES + 1));
     let long = f
         .git
@@ -271,7 +292,8 @@ async fn changes_show_commits_edits_and_new_files_with_any_name() {
         .unwrap();
     assert_eq!(long, None);
 
-    f.at("wt/fix", &["checkout", "--quiet", "--", "a.txt"]).await;
+    f.at("wt/fix", &["checkout", "--quiet", "--", "a.txt"])
+        .await;
     f.at("wt/fix", &["mv", "a.txt", "b.txt"]).await;
     let c = f.changes("wt/fix", Some(&base)).await;
     let r = find(&c, "b.txt");
@@ -310,11 +332,19 @@ async fn the_apps_commands_run_nothing_the_repository_names() {
     let base = f.session("fix").await.unwrap();
     let mark = f.dir.join("wt/fix/RODOU");
     let run = format!("touch {}; true", mark.display());
-    for key in ["core.fsmonitor", "diff.external", "diff.x.textconv", "core.pager"] {
+    for key in [
+        "core.fsmonitor",
+        "diff.external",
+        "diff.x.textconv",
+        "core.pager",
+    ] {
         f.at("wt/fix", &["config", key, &run]).await;
     }
     f.write("wt/fix/.gitattributes", "*.txt diff=x\n");
-    f.write("wt/fix/.git/hooks/reference-transaction", &format!("#!/bin/sh\n{run}\n"));
+    f.write(
+        "wt/fix/.git/hooks/reference-transaction",
+        &format!("#!/bin/sh\n{run}\n"),
+    );
     f.write("wt/fix/a.txt", "outro\n");
     let c = f.changes("wt/fix", Some(&base)).await;
     let tmp = f.dir.join("tmp-trap");
@@ -330,7 +360,11 @@ async fn the_apps_commands_run_nothing_the_repository_names() {
 #[tokio::test]
 async fn a_project_inside_a_git_worktree_works() {
     let f = Fixture::new().await;
-    f.at("site", &["worktree", "add", "--quiet", "-b", "lado", "../lado"]).await;
+    f.at(
+        "site",
+        &["worktree", "add", "--quiet", "-b", "lado", "../lado"],
+    )
+    .await;
     let repo = f.repo("lado");
     assert_eq!(repo.common, f.dir.join("site/.git"));
     let dest = f.dir.join("wt/novo");
@@ -352,7 +386,8 @@ async fn a_shallow_repository_still_makes_a_worktree() {
     f.write("site/a.txt", "dois\n");
     f.commit("site", "segundo").await;
     let url = format!("file://{}", f.dir.join("site").display());
-    f.at(".", &["clone", "--quiet", "--depth", "1", &url, "raso"]).await;
+    f.at(".", &["clone", "--quiet", "--depth", "1", &url, "raso"])
+        .await;
     let dest = f.dir.join("wt/fix");
     f.git
         .add_worktree(&f.repo("raso"), &dest, "fix", "main", "wsp1")
