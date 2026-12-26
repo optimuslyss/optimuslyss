@@ -137,8 +137,8 @@ Evitar: dois olhos em forma de pílula clara num círculo escuro. É o ícone do
 | Icosaedro | `security` | | Arco com esfera | `assistant` |
 
 - **Os ids não mudam.** Um bot existente mantém a cor escolhida e recebe a forma nova sem migração. No seletor, o nome passa a ser o da forma; a sugestão por papel continua.
-- Continuam brancos no arquivo e pintados pela cor livre do usuário (`mix-blend-multiply`). O ladrilho perde a borda e ganha um fundo com a cor do bot bem diluída.
-- Script em `scripts/avatars/render.py` (Blender em segundo plano), versionado. WebP de 256 px, até 16 KB cada e 160 KB no conjunto; CC0; `public/avatars/README.md` reescrito.
+- Continuam brancos no arquivo e pintados pela cor livre do usuário, uma vez por cor, em `web/src/lib/paint.ts` (máscara e mistura em cada ladrilho passavam da meta de memória do SRS §12.2). O ladrilho perde a borda e ganha um fundo com a cor do bot bem diluída.
+- Script em `scripts/avatars/render.py` (Blender em segundo plano), versionado. WebP de 128 px, até 8 KB cada e 80 KB no conjunto; CC0; `public/avatars/README.md` reescrito.
 - **Folha:** os 16 em 20, 32 e 64 px, em tema claro e escuro, para o Jean conferir. A 20 px, as 16 silhuetas precisam ser distinguíveis.
 
 ## 5. Entrega 2: os dois modos

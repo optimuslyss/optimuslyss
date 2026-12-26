@@ -368,26 +368,6 @@ body {
   border-color: var(--border);
 }
 
-/* Agent avatar (M2 design 5.4.1, plan §3.5): the colour layer takes the figure's shape; the
-   white image is multiplied over it (`mix-blend-multiply` on the <img>), inside `isolation: isolate`. */
-.avatar-paint,
-.avatar-shine {
-  -webkit-mask-image: var(--avatar-url);
-  mask-image: var(--avatar-url);
-  -webkit-mask-size: 100% 100%;
-  mask-size: 100% 100%;
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
-}
-.avatar-paint {
-  background-color: var(--avatar-color);
-}
-/* The light the multiply cannot give: a soft gloss on the lit side (design M3 4.3). */
-.avatar-shine {
-  background: radial-gradient(circle at 30% 18%, rgb(255 255 255 / 0.55), rgb(255 255 255 / 0.12) 38%, transparent 62%);
-  mix-blend-mode: soft-light;
-}
-
 /* Bot eyes (design M3 4.3): `bot-eyes.tsx` toggles the class and the two offsets; the rest is state. */
 .bot-lid {
   transition: transform 90ms ease-out;

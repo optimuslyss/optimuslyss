@@ -1,8 +1,8 @@
 # Avatares dos agentes
 
-16 sólidos do conjunto inicial (EST-01, `docs/design/m3-interface-projetos-e-bots.md` §4.3): 8 simétricos e 8 assimétricos. Aqui ficam só os corpos: os olhos são desenhados pela interface (`web/src/components/bot-eyes.tsx`), para continuarem brancos com qualquer cor e se mexerem. WebP 256 × 256, sem metadados.
+16 sólidos do conjunto inicial (EST-01, `docs/design/m3-interface-projetos-e-bots.md` §4.3): 8 simétricos e 8 assimétricos. Aqui ficam só os corpos: os olhos são desenhados pela interface (`web/src/components/bot-eyes.tsx`), para continuarem brancos com qualquer cor e se mexerem. WebP 128 × 128 (o maior ladrilho tem 64 px, em tela 2x), sem metadados.
 
-Todos em **branco, com fundo transparente**. A interface multiplica a imagem pela cor que o usuário escolhe, o que preserva a luz e a sombra.
+Todos em **branco, com fundo transparente**. A interface multiplica a imagem pela cor que o usuário escolhe, o que preserva a luz e a sombra. Isso é feito uma vez por cor (`web/src/lib/paint.ts`), e o resultado vira uma imagem comum.
 
 Os ids são os papéis do primeiro conjunto e ficam gravados em cada agente, por isso não mudam. O nome mostrado é o da forma.
 

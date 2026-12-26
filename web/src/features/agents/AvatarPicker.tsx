@@ -1,5 +1,5 @@
 import "../../i18n/studio";
-import { useId, useState } from "react";
+import { useDeferredValue, useId, useState } from "react";
 import { Check } from "lucide-react";
 import type { AgentIcon } from "../../api/bindings";
 import { useT } from "../../i18n";
@@ -70,6 +70,8 @@ export function AvatarPicker({
   const [preset, setPreset] = useState<string>(value.kind === "preset" ? value.id : PRESETS[0].id);
   const [emoji, setEmoji] = useState<string | undefined>(value.kind === "emoji" ? value.value : undefined);
   const [color, setColorState] = useState(value.kind === "preset" ? value.color : PRESETS[0].color);
+  // Dragging the colour repaints 16 shapes: React may skip the steps in between.
+  const gridColor = useDeferredValue(color);
   // What the hex field shows while typing; the colour follows once it is a valid #rrggbb.
   const [hex, setHex] = useState(color);
   const setColor = (c: string) => {
@@ -157,7 +159,7 @@ export function AvatarPicker({
                       }}
                       className="sr-only"
                     />
-                    <AgentAvatar icon={{ kind: "preset", id: p.id, color }} name={presetName(p.id)} size={40} />
+                    <AgentAvatar icon={{ kind: "preset", id: p.id, color: gridColor }} name={presetName(p.id)} size={40} />
                     {selected && <Check aria-hidden className="absolute right-0.5 top-0.5 size-3 rounded-full bg-primary text-primary-foreground" />}
                   </label>
                 );
