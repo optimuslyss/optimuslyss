@@ -34,7 +34,7 @@
 
 ### 2. Sólidos (entrega 1b, `feat/web-solids`)
 
-- `scripts/avatars/render.py`: `blender --background --python scripts/avatars/render.py -- <pasta>`; gera os 16 PNG de 512 px, convertidos em WebP de 256 px.
+- `scripts/avatars/render.py`: `blender --background --python scripts/avatars/render.py -- <pasta>`; gera os 16 PNG de 512 px, convertidos em WebP de 128 px.
 - `web/src/lib/avatars.ts`: nomes das formas; ids e cores iniciais não mudam.
 - `web/src/components/agent-avatar.tsx`: ladrilho com a cor do bot diluída, sem borda.
 - Teste: os 16 arquivos existem, até 16 KB cada e 160 KB no total.

@@ -2,6 +2,7 @@ import { useEffect, useState, type CSSProperties } from "react";
 import type { Agent, AgentIcon } from "../api/bindings";
 import { useCore, type Api } from "../core/core";
 import { PRESETS } from "../lib/avatars";
+import { addSolid, paint } from "../lib/paint";
 import { cn } from "../lib/utils";
 import { BotEyes, type Mood } from "./bot-eyes";
 
@@ -42,10 +43,9 @@ function useIconImage(agentId: string | undefined, icon: AgentIcon) {
 
 /**
  * Design 5.4.1 `AgentAvatar`. A built-in avatar is a white figure on a transparent background,
- * multiplied by the agent's colour: a mask layer paints the figure's shape in the colour and the
- * image is blended over it with `multiply`, so the shading stays (plan §3.5). The tile behind it is
- * the same colour, much lighter. `isolation: isolate` keeps the blend inside the tile. Decorative
- * when the agent's name is next to it (`alt=""`); `labelled` names it when it stands alone.
+ * painted in the agent's colour (`lib/paint.ts`) once its file has loaded. The tile behind it is the
+ * same colour, much lighter. Decorative when the agent's name is next to it (`alt=""`); `labelled`
+ * names it when it stands alone.
  */
 export function AgentAvatar({
   agent,
@@ -66,10 +66,13 @@ export function AgentAvatar({
   className?: string;
 }) {
   const [failed, setFailed] = useState<string>();
+  const [, setLoaded] = useState<string>();
   const image = useIconImage(agent?.id, icon);
   const preset = icon.kind === "preset" ? PRESETS.find((p) => p.id === icon.id) : undefined;
   const src = preset ? `${import.meta.env.BASE_URL}avatars/${preset.id}.webp` : icon.kind === "image" ? image?.url : undefined;
   const showImage = !!src && failed !== src;
+  const face = icon.kind === "preset" && src ? paint(src, icon.color, size) : undefined;
+  const unpainted = icon.kind === "preset" && !face;
   const box: CSSProperties = { width: size, height: size, borderRadius: size < 24 ? 4 : size < 40 ? 7 : 10 };
   const a11y = labelled ? { role: "img", "aria-label": name } : { "aria-hidden": true };
   const tile = cn("relative inline-flex shrink-0 items-center justify-center overflow-hidden", icon.kind !== "preset" && "border border-border bg-sunken", agent?.archived_at && "opacity-60", className);
@@ -91,25 +94,31 @@ export function AgentAvatar({
     );
 
   return (
-    <span {...a11y} className={tile} style={{ ...box, isolation: "isolate", background: icon.kind === "preset" ? `color-mix(in oklab, ${icon.color} 14%, var(--surface))` : undefined }}>
-      {icon.kind === "preset" && <span aria-hidden className="avatar-paint absolute inset-0" style={{ "--avatar-url": `url("${src}")`, "--avatar-color": icon.color } as CSSProperties} />}
+    <span {...a11y} className={tile} style={{ ...box, background: icon.kind === "preset" ? `color-mix(in oklab, ${icon.color} 14%, var(--surface))` : undefined }}>
       <img
-        src={src}
+        src={face ?? src}
         alt=""
         width={size}
         height={size}
         loading="lazy"
         decoding="async"
         draggable={false}
+        onLoad={
+          unpainted
+            ? (e) => {
+                try {
+                  addSolid(src, e.currentTarget);
+                  setLoaded(src);
+                } catch {
+                  setFailed(src);
+                }
+              }
+            : undefined
+        }
         onError={() => setFailed(src)}
-        className={cn("relative block size-full", icon.kind === "preset" && "mix-blend-multiply")}
+        className={cn("relative block size-full", unpainted && "opacity-0")}
       />
-      {icon.kind === "preset" && (
-        <>
-          <span aria-hidden className="avatar-shine absolute inset-0" style={{ "--avatar-url": `url("${src}")` } as CSSProperties} />
-          <BotEyes id={icon.id} mood={agent?.archived_at ? "asleep" : mood} small={size <= 24} />
-        </>
-      )}
+      {icon.kind === "preset" && <BotEyes id={icon.id} mood={agent?.archived_at ? "asleep" : mood} small={size <= 24} />}
     </span>
   );
 }
