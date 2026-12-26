@@ -422,6 +422,19 @@ async fn a_git_file_counts_only_when_the_place_it_names_points_back() {
     }
 }
 
+#[tokio::test]
+async fn what_is_sent_never_borrows_from_another_repository() {
+    let f = Fixture::new().await;
+    let site = f.repo("site");
+    f.git.outbox(&site, &f.tmp()).await.unwrap();
+    f.write(
+        "site/.git/objects/info/alternates",
+        "/home/dona/outro/.git/objects\n",
+    );
+    let e = f.git.outbox(&site, &f.tmp()).await.unwrap_err();
+    assert_eq!(e.code, "git_failed");
+}
+
 #[test]
 fn a_login_in_the_address_stays_with_the_owner() {
     for (url, clean) in [

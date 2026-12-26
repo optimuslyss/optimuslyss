@@ -758,6 +758,12 @@ impl Git {
     /// A bare repository in `tmp` that only borrows the project's objects: what the
     /// owner's login pushes from, so no configuration of the project takes part.
     pub async fn outbox(&self, project: &Repo, tmp: &Path) -> Result<PathBuf, ApiError> {
+        // Git follows a chain of borrowed objects, and the push is outside the sandbox:
+        // a downloaded project could borrow from any repository of the owner.
+        let borrowed = project.common.join("objects/info/alternates");
+        if std::fs::symlink_metadata(&borrowed).is_ok() {
+            return Err(ApiError::new("git_failed").with_param("detail", "objects/info/alternates"));
+        }
         let dir = tmp.join("outbox.git");
         let args = ["init", "--quiet", "--bare", "--", text(&dir)?];
         let scope = Scope {
