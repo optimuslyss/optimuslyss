@@ -2,6 +2,7 @@ import { createContext, useContext, useState, useSyncExternalStore, type ReactNo
 import { PanelLeft } from "lucide-react";
 import { Sheet } from "../components/ui/dialog";
 import { IconButton } from "../components/ui/misc";
+import { cn } from "../lib/utils";
 
 export function useMedia(query: string) {
   return useSyncExternalStore(
@@ -13,6 +14,9 @@ export function useMedia(query: string) {
     () => matchMedia(query).matches,
   );
 }
+
+/** The content panel (design M3 4.2): raised over the sunken rail and list. */
+export const panelClass = "my-2 mr-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-background";
 
 const ListCtx = createContext<{ wide: boolean; open: () => void }>({ wide: true, open() {} });
 
@@ -29,7 +33,7 @@ export function ListLayout({ list, listTitle, children }: { list: ReactNode; lis
   return (
     <ListCtx.Provider value={{ wide, open: () => setOpen(true) }}>
       {wide ? (
-        <aside className="flex w-list shrink-0 flex-col border-r border-border bg-sunken">{list}</aside>
+        <aside className="flex w-list shrink-0 flex-col">{list}</aside>
       ) : (
         <Sheet open={open} onOpenChange={setOpen} title={listTitle}>
           <div className="flex min-h-0 flex-1 flex-col" onClickCapture={closeOnPick}>
@@ -37,7 +41,7 @@ export function ListLayout({ list, listTitle, children }: { list: ReactNode; lis
           </div>
         </Sheet>
       )}
-      <div className="flex min-w-0 flex-1 flex-col">{children}</div>
+      <div className={cn(panelClass, !wide && "ml-2")}>{children}</div>
     </ListCtx.Provider>
   );
 }

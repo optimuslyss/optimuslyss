@@ -12,7 +12,7 @@ export const buttonVariants = cva(
         primary: "bg-primary text-primary-foreground hover:bg-primary/90",
         secondary: "border border-border-strong bg-surface hover:bg-sunken",
         ghost: "hover:bg-sunken",
-        destructive: "bg-destructive text-primary-foreground hover:bg-destructive/90 dark:text-background",
+        destructive: "bg-destructive text-primary-foreground hover:bg-destructive/90",
         link: "h-auto px-0 text-primary underline-offset-2 hover:underline",
       },
       size: { default: "h-control px-3", sm: "h-control-sm px-2 text-sm", icon: "size-control" },

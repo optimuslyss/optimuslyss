@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { DARK_THEMES, LIGHT_THEMES, type DarkTheme, type LightTheme } from "./themes";
 
 /** Display preferences, kept in the interface's localStorage (plan D15). Never holds a secret. */
 export type Theme = "system" | "light" | "dark";
@@ -6,6 +7,9 @@ export type Lang = "pt-BR" | "en";
 /** `lastRoute` is a page only (`/chat`), never a thread or provider id: nothing about content on disk. */
 export type Prefs = {
   theme: Theme;
+  /** The palette of each side: "Sistema" switches between the two (design M3 4.1). */
+  lightTheme: LightTheme;
+  darkTheme: DarkTheme;
   lang: Lang;
   dismissedLocalFound: boolean;
   lastRoute: string;
@@ -23,10 +27,16 @@ function systemLang(): Lang {
 }
 
 function load(): Prefs {
-  const base: Prefs = { theme: "system", lang: systemLang(), dismissedLocalFound: false, lastRoute: "/chat", m2IntroSeen: false };
+  const base: Prefs = { theme: "system", lightTheme: "nevoa", darkTheme: "grafite", lang: systemLang(), dismissedLocalFound: false, lastRoute: "/chat", m2IntroSeen: false };
   try {
     const p = { ...base, ...(JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Prefs>) };
-    return PAGES.includes(p.lastRoute) ? p : { ...p, lastRoute: base.lastRoute };
+    return {
+      ...p,
+      lastRoute: PAGES.includes(p.lastRoute) ? p.lastRoute : base.lastRoute,
+      // A theme this build does not have (older or newer app): back to the default.
+      lightTheme: LIGHT_THEMES.some((x) => x.id === p.lightTheme) ? p.lightTheme : base.lightTheme,
+      darkTheme: DARK_THEMES.some((x) => x.id === p.darkTheme) ? p.darkTheme : base.darkTheme,
+    };
   } catch {
     return base;
   }
@@ -64,10 +74,11 @@ export function usePrefs() {
 
 const dark = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : undefined;
 
-/** Theme class and `<html lang>`; index.html runs the same theme rule before first paint. */
+/** Theme and `<html lang>`; `public/theme.js` runs the same theme rule before first paint. */
 export function apply() {
   const isDark = prefs.theme === "dark" || (prefs.theme === "system" && !!dark?.matches);
   document.documentElement.classList.toggle("dark", isDark);
+  document.documentElement.dataset.theme = isDark ? prefs.darkTheme : prefs.lightTheme;
   document.documentElement.lang = prefs.lang;
 }
 
