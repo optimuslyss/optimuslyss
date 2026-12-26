@@ -28,6 +28,8 @@ pub struct TaskOrigin {
     pub principal: String,
     /// `ui` or `delegation` in M3.
     pub trigger: String,
+    /// The request was written by a turn that had read outside content (A-28).
+    pub tainted: bool,
 }
 
 impl Default for TaskOrigin {
@@ -39,6 +41,7 @@ impl Default for TaskOrigin {
             depth: 0,
             principal: "owner".into(),
             trigger: "ui".into(),
+            tainted: false,
         }
     }
 }

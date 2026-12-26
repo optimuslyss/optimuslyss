@@ -200,6 +200,16 @@ impl Core {
         };
         let path = self.live_workspace(&w)?;
         let (project, access) = self.project_row(&w.project_id).await?;
+        let id = project.id.clone();
+        let allowed = self
+            .store
+            .read(move |c| projects::agents_of(c, &id))
+            .await
+            .map_err(store_err)?;
+        // Taking a bot out of the project closes the sessions it already had.
+        if !agent.direct && !allowed.contains(&agent.id) {
+            return Err(ApiError::new("agent_not_in_project"));
+        }
         let mut note = format!(
             "\n\n# This session\nYou work in a folder of the project \"{}\". Read CLAUDE.md, AGENTS.md and README \
              at its top, if they are there, before you start.",

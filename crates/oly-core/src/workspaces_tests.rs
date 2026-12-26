@@ -448,6 +448,10 @@ async fn removing_a_worktree_keeps_work_and_branch_unless_the_owner_says_so() {
 async fn members_share_the_sessions_folder_one_at_a_time() {
     let s = Site::new().await;
     let a = s.worktree("fix-a").await;
+    s.core()
+        .project_agents_set(&s.project, vec![agents::DEFAULT_ID.to_owned()])
+        .await
+        .unwrap();
     let (thread, agent) = (a.thread_id.clone(), a.agent_id.clone());
     s.core()
         .store
@@ -758,13 +762,23 @@ async fn a_bot_enters_a_project_only_through_the_native_dialog() {
         .answer
         .store(false, std::sync::atomic::Ordering::SeqCst);
     s.core()
-        .project_agents_set(&s.project, vec![bot])
+        .project_agents_set(&s.project, vec![bot.clone()])
         .await
         .unwrap();
+    // Out of the project, the session it already had is closed to it.
+    let made = s
+        .core()
+        .session_create(&s.project, Place::Root, Who::Bot(bot.clone()))
+        .await
+        .unwrap();
+    let row = s.core().agent_row(&bot).await.unwrap();
+    assert!(s.core().turn_folder(&made.thread_id, &row).await.is_ok());
     s.core()
         .project_agents_set(&s.project, vec![])
         .await
         .unwrap();
+    let e = s.core().turn_folder(&made.thread_id, &row).await;
+    assert_eq!(e.err().unwrap().code, "agent_not_in_project");
 }
 
 /// `git add` with no card in a folder shaped like a bare repository, and `git commit`

@@ -141,6 +141,7 @@ export const projectsPt = {
   "errors.not_a_repository": "Esta pasta não é um repositório git que o app possa usar.",
   "errors.repo_empty": "Este repositório ainda não tem nenhum commit.",
   "errors.branch_exists": "Já existe um branch chamado {{branch}}. Escolha outro nome.",
+  "errors.agent_not_in_project": "Este bot não está mais autorizado neste projeto. Autorize-o de novo nas configurações do projeto.",
   "errors.project_archived": "Este projeto está arquivado.",
   "errors.project_needs_team": "Este projeto ainda não tem um grupo.",
   "errors.project_folder_denied": "Esta pasta não pode ser um projeto: {{reason}}.",

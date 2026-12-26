@@ -1627,7 +1627,7 @@ impl ToolHost for CoreToolHost {
             for c in calls {
                 if team(c) {
                     let t = self.team.as_ref().expect("checked above");
-                    outs.push(self.core.team_call(t, c, cancel).await);
+                    outs.push(self.core.team_call(t, c, flags.tainted, cancel).await);
                 } else {
                     outs.push(done.next().unwrap_or_else(|| refusal("internal")));
                 }

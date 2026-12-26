@@ -142,6 +142,7 @@ export const projectsEn: Record<ProjectsKey, string> = {
   "errors.not_a_repository": "This folder is not a git repository the app can use.",
   "errors.repo_empty": "This repository has no commit yet.",
   "errors.branch_exists": "There is already a branch called {{branch}}. Choose another name.",
+  "errors.agent_not_in_project": "This bot is no longer allowed in this project. Allow it again in the project settings.",
   "errors.project_archived": "This project is archived.",
   "errors.project_needs_team": "This project has no group yet.",
   "errors.project_folder_denied": "This folder cannot be a project: {{reason}}.",
