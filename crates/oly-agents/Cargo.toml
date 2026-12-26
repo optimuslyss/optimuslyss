@@ -34,7 +34,7 @@ rmcp = { version = "3.16", default-features = false, features = ["client", "tran
 
 # fs_* on Windows (A-07): reparse points, final path and volume of a handle.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
 tokio = { version = "1.54.1", features = ["macros", "rt", "test-util", "net"] }
