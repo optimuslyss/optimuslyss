@@ -106,3 +106,24 @@ jobs:
             target/release/bundle/appimage/*.AppImage
           retention-days: 7
           if-no-files-found: error
+      # Installs the package like a user would and opens the app: the only place CI runs the real one.
+      - name: The installed app opens (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y xvfb webkit2gtk-driver ./target/release/bundle/deb/*.deb
+          cargo install tauri-driver --version 2.2.0 --locked
+          xvfb-run -a node scripts/desktop-smoke.mjs /usr/bin/oly-desktop smoke.png
+      - name: The installed app opens (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cargo install tauri-driver --version 2.2.0 --locked
+          Start-Process (Get-Item target/release/bundle/nsis/*-setup.exe) -ArgumentList '/S' -Wait
+          node scripts/desktop-smoke.mjs "$env:LOCALAPPDATA\Optimuslyss\oly-desktop.exe" smoke.png "$env:EDGEWEBDRIVER\msedgedriver.exe"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-${{ matrix.os }}
+          path: smoke.png
+          retention-days: 7
+          if-no-files-found: ignore
