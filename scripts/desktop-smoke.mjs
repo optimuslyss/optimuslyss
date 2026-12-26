@@ -4,7 +4,7 @@
 //
 // Usage: node scripts/desktop-smoke.mjs <app-binary> <screenshot.png> <WebKitWebDriver|msedgedriver>
 import { spawn } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 
 const [app, shot, driverPath] = process.argv.slice(2);
 if (!driverPath) throw new Error("usage: desktop-smoke.mjs <app-binary> <screenshot.png> <driver>");
@@ -54,7 +54,11 @@ async function until(what, ms, run) {
 let session;
 try {
   await until("the driver", 15_000, () => wd("GET", "/status"));
-  const alwaysMatch = windows ? { browserName: "webview2", "ms:edgeOptions": { binary: app } } : { "webkitgtk:browserOptions": { binary: app, args: [] } };
+  const { identifier } = JSON.parse(readFileSync(new URL("../apps/desktop/tauri.conf.json", import.meta.url), "utf8"));
+  const alwaysMatch = windows
+    ? // Without the folder where Tauri keeps the webview's data, the driver waits for a port file it never finds.
+      { browserName: "webview2", "ms:edgeOptions": { binary: app, webviewOptions: { userDataFolder: `${process.env.LOCALAPPDATA}\\${identifier}` } } }
+    : { "webkitgtk:browserOptions": { binary: app, args: [] } };
   const s = await wd("POST", "/session", { capabilities: { alwaysMatch } });
   session = `/session/${s.sessionId}`;
   try {
