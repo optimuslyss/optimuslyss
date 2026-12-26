@@ -13,7 +13,7 @@ use ::landlock::{ABI, LandlockStatus};
 use oly_domain::policy::{IsolationLevel, IsolationStatus};
 
 use crate::landlock::{self as ll, Policy, TcpAllow};
-use crate::{BASE_ENV, Level, Sandboxed, SocketFilter, SpawnError, SpawnPolicy, seccomp};
+use crate::{BASE_ENV, ExtraTcp, Level, Sandboxed, SocketFilter, SpawnError, SpawnPolicy, seccomp};
 
 /// Landlock ABI of the running kernel; `None` without Landlock.
 fn landlock_abi() -> Option<u32> {
@@ -199,20 +199,39 @@ fn spawn_with(
 /// loader runs any readable ELF. TCP: only connect to 80/443, and only with
 /// network (ABI >= 4; below that the filter closes it when there is no network).
 fn landlock_policy(policy: &SpawnPolicy) -> Policy {
+    let mut read_only = policy.read_only.clone();
+    if policy.network {
+        read_only.extend(resolver_config());
+    }
     Policy {
         read_exec: policy.read_exec.clone(),
         read_write: policy.read_write.clone(),
-        read_only: policy.read_only.clone(),
-        tcp: Some(TcpAllow {
-            bind: vec![],
-            connect: if policy.network {
-                vec![80, 443]
-            } else {
-                vec![]
-            },
-        }),
+        read_only,
+        tcp: match &policy.tcp {
+            ExtraTcp::Any => None,
+            extra => Some(TcpAllow {
+                bind: vec![],
+                connect: match (policy.network, extra) {
+                    (true, ExtraTcp::Ports(p)) => {
+                        [80, 443].into_iter().chain(p.iter().copied()).collect()
+                    }
+                    (true, _) => vec![80, 443],
+                    (false, ExtraTcp::Ports(p)) => p.clone(),
+                    (false, _) => vec![],
+                },
+            }),
+        },
         ..Policy::default()
     }
+}
+
+/// Where `/etc/resolv.conf` really is, when it is a link out of `/etc`
+/// (systemd-resolved: `/run/systemd/resolve/stub-resolv.conf` on Fedora and
+/// Ubuntu). Landlock judges the target, so without it a child with network
+/// has no DNS. Only that file opens, never its folder.
+fn resolver_config() -> Option<std::path::PathBuf> {
+    let real = fs::canonicalize("/etc/resolv.conf").ok()?;
+    (!real.starts_with("/etc")).then_some(real)
 }
 
 /// Tasks (threads included) of this real user: `RLIMIT_NPROC` counts all of

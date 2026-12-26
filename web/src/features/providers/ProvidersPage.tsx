@@ -4,7 +4,7 @@ import * as Menu from "@radix-ui/react-dropdown-menu";
 import { CircleHelp, Ellipsis, Plus } from "lucide-react";
 import type { Model, ModelList, Provider } from "../../api/bindings";
 import { asApiError, isUsable, useCore } from "../../core/core";
-import { errorText, useT } from "../../i18n";
+import { errorText, useT, type MessageKey } from "../../i18n";
 import { fmtDate, fmtPricePerM, fmtTime, fmtTokens, isToday } from "../../lib/format";
 import { showNotice, useNotice } from "../../lib/notice";
 import { usePrefs } from "../../lib/prefs";
@@ -18,6 +18,7 @@ import { ConfirmDialog } from "../../components/ui/dialog";
 import { Input } from "../../components/ui/field";
 import { Banner, IconButton, menuItemClass, popoverClass, Skeleton, StatusLabel } from "../../components/ui/misc";
 import { startChatWith } from "../chat/session";
+import { CliPanel } from "./CliPanel";
 
 export function ProvidersPage({ id }: { id?: string }) {
   const t = useT();
@@ -26,10 +27,11 @@ export function ProvidersPage({ id }: { id?: string }) {
   const notice = useNotice();
   const providers = core.providers ?? [];
   const selected = providers.find((p) => p.id === id);
-  const ordered = [...providers.filter((p) => p.kind === "api"), ...providers.filter((p) => p.kind === "local")];
+  const ordered = [...providers.filter((p) => p.kind === "api"), ...providers.filter((p) => p.kind === "cli"), ...providers.filter((p) => p.kind === "local")];
   const tabbable = selected ? selected.id : ordered[0]?.id;
   const keyLost = core.vault?.state === "key_lost" || providers.some((p) => p.status === "key_lost");
-  useTitle(selected?.label ?? t("providers.title"));
+  const clisPage = id === "clis";
+  useTitle(selected?.label ?? (clisPage ? t("clis.title") : t("providers.title")));
   // Locals are probed on opening the app, on entering Provedores and on demand; never periodically (§5.4).
   const { scanLocal } = core;
   useEffect(() => {
@@ -47,10 +49,14 @@ export function ProvidersPage({ id }: { id?: string }) {
       </div>
       <div className="flex-1 overflow-y-auto p-2" onKeyDown={arrowNav}>
         <ProviderGroup title={t("providers.section.apiKey")} providers={providers.filter((p) => p.kind === "api")} active={id} tabbable={tabbable} />
+        <ProviderGroup title={t("providers.section.cli")} providers={providers.filter((p) => p.kind === "cli")} active={id} tabbable={tabbable} />
         <ProviderGroup title={t("providers.section.local")} providers={providers.filter((p) => p.kind === "local")} active={id} tabbable={tabbable} />
         {!providers.some((p) => p.kind === "local") && <p className="px-2 py-1 text-xs text-muted">{t("providers.local.hint")}</p>}
       </div>
-      <div className="border-t border-border p-2">
+      <div className="flex flex-col gap-2 border-t border-border p-2">
+        <Button className="w-full" onClick={() => navigate({ page: "providers", id: "clis" })} aria-current={clisPage ? "page" : undefined}>
+          {t("clis.title")}
+        </Button>
         <Button className="w-full" loading={core.scanning} onClick={() => void core.scanLocal()}>
           {t("providers.scanLocal")}
         </Button>
@@ -71,7 +77,9 @@ export function ProvidersPage({ id }: { id?: string }) {
               {notice.text}
             </Banner>
           )}
-          {selected ? (
+          {clisPage ? (
+            <CliPanel />
+          ) : selected ? (
             <ProviderDetail key={selected.id} provider={selected} />
           ) : (
             <p className="text-muted">{providers.length ? t("providers.select") : t("providers.empty")}</p>
@@ -126,7 +134,8 @@ function ProviderDetail({ provider: p }: { provider: Provider }) {
   const testedAt = core.testedAt[p.id];
   const vendor = vendorName(p.vendor, t);
   const local = p.kind === "local";
-  const noModels = hasNoModels(p, list);
+  const cli = p.kind === "cli";
+  const noModels = !cli && hasNoModels(p, list);
 
   async function remove() {
     setRemoveBusy(true);
@@ -163,12 +172,12 @@ function ProviderDetail({ provider: p }: { provider: Provider }) {
               {t("vault.repaste")}
             </Button>
           ) : (
-            <Button variant="primary" disabled={!isUsable(p) || !first} onClick={() => first && startChatWith({ provider_id: p.id, model_id: first.id })}>
+            <Button variant="primary" disabled={cli || !isUsable(p) || !first} onClick={() => first && startChatWith({ provider_id: p.id, model_id: first.id })}>
               {t("providers.detail.startChat")}
             </Button>
           )}
           <Button loading={testing} onClick={() => void core.testProvider(p.id)}>
-            {t(testing ? "providers.detail.testing" : "providers.detail.test")}
+            {t(testing ? "providers.detail.testing" : cli ? "clis.verify" : "providers.detail.test")}
           </Button>
           <Menu.Root>
             <Menu.Trigger asChild>
@@ -193,7 +202,8 @@ function ProviderDetail({ provider: p }: { provider: Provider }) {
         </div>
       </div>
 
-      {p.status === "detected" && (
+      {cli && <CliLoginHelp provider={p} testing={testing} />}
+      {p.status === "detected" && !cli && (
         <Banner
           tone="info"
           live={false}
@@ -206,7 +216,7 @@ function ProviderDetail({ provider: p }: { provider: Provider }) {
           {t("providers.detail.confirmLocal")}
         </Banner>
       )}
-      {(p.status === "error" || noModels) && !testing && (
+      {(p.status === "error" || noModels) && !testing && !cli && (
         <Banner
           tone={noModels ? "warning" : "danger"}
           live={false}
@@ -250,20 +260,65 @@ function ProviderDetail({ provider: p }: { provider: Provider }) {
             <dd className="font-mono text-sm">••••{p.key_hint}</dd>
           </>
         )}
+        {p.cli && (
+          <>
+            <dt className="text-muted">{t("clis.field.version")}</dt>
+            <dd className="font-mono text-sm">{p.cli.version ?? t("clis.noVersion")}</dd>
+            <dt className="text-muted">{t("clis.field.integrity")}</dt>
+            <dd>{t(`clis.integrity.${p.cli.integrity}` as MessageKey)}</dd>
+            <dt className="text-muted">{t("clis.field.login")}</dt>
+            <dd>{t(`clis.auth.${p.cli.auth_state}` as MessageKey)}</dd>
+            <dt className="text-muted">{t("clis.field.path")}</dt>
+            <dd className="select-text break-all font-mono text-xs">{p.cli.exe_path}</dd>
+            {p.cli.terms_read_at && (
+              <>
+                <dt className="text-muted">{t("clis.field.terms")}</dt>
+                <dd>{fmtDate(p.cli.terms_read_at, lang)}</dd>
+              </>
+            )}
+          </>
+        )}
       </dl>
 
-      {isUsable(p) && !noModels && <ModelsTable provider={p} list={list} />}
+      {isUsable(p) && !noModels && !cli && <ModelsTable provider={p} list={list} />}
 
       <ConfirmDialog
         open={removing}
         onOpenChange={setRemoving}
         busy={removeBusy}
         title={t("providers.remove.title", { label: p.label })}
-        body={p.key_hint ? t("providers.remove.body", { last4: p.key_hint }) : t("providers.remove.bodyLocal")}
+        body={p.key_hint ? t("providers.remove.body", { last4: p.key_hint }) : cli ? t("clis.remove.body", { cli: p.label }) : t("providers.remove.bodyLocal")}
         confirm={t("providers.remove.confirm")}
         onConfirm={() => void remove()}
       />
     </>
+  );
+}
+
+/** Why a CLI is not usable and what the owner does about it (HUB-03): the app never logs in for Claude. */
+function CliLoginHelp({ provider: p, testing }: { provider: Provider; testing: boolean }) {
+  const t = useT();
+  const core = useCore();
+  if (testing || p.status === "connected") return null;
+  const detail = p.status_detail;
+  const text =
+    detail === "cli_logged_out"
+      ? t(p.vendor === "claude_code" ? "clis.login.claude" : "clis.login.other", { cli: p.label })
+      : detail
+        ? errorText(t, { code: detail, message_key: `errors.${detail}`, params: {} }, { vendor: p.label })
+        : t("clis.login.unknown", { cli: p.label });
+  return (
+    <Banner
+      tone={p.status === "blocked" ? "danger" : "warning"}
+      live={false}
+      actions={
+        <Button size="sm" onClick={() => void core.testProvider(p.id)}>
+          {t("clis.login.check")}
+        </Button>
+      }
+    >
+      {text}
+    </Banner>
   );
 }
 

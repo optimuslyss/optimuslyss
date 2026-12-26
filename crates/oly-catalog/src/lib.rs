@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use oly_domain::{ApiError, Price, ReasoningEffort, TokenUsage, Vendor};
+use oly_domain::{ApiError, CliIntegrity, Price, ReasoningEffort, TokenUsage, Vendor};
 use serde::Deserialize;
 
 mod keys {
@@ -212,11 +212,123 @@ impl ModelMeta {
     }
 }
 
+/// One `terms` entry: a vendor's terms for one way of paying (SRS §8.4).
 #[derive(Debug, Clone, Deserialize)]
-struct TermsEntry {
-    vendor: String,
-    auth: String,
+pub struct TermsEntry {
+    pub vendor: String,
+    /// `api_key` or `subscription`.
+    pub auth: String,
+    /// The day the terms were read; the owner sees it when connecting (HUB-03).
+    #[serde(default)]
+    pub read_at: String,
+    /// Where they were read (a URL, or the policy report for API keys).
+    #[serde(default)]
+    pub source: String,
+    /// Interface string with the one-sentence summary.
+    #[serde(default)]
+    pub summary_key: String,
     cases: HashMap<String, TermsState>,
+    /// Server mode with an `uncertain` case needs the owner's recorded ack (§8.5).
+    #[serde(default)]
+    pub server_requires_ack: bool,
+}
+
+impl TermsEntry {
+    /// The state of a use case; an unknown state from a newer catalog is `Blocked`.
+    pub fn case(&self, case: &str) -> Option<TermsState> {
+        self.cases.get(case).copied().map(|t| {
+            if t == TermsState::Unknown {
+                TermsState::Blocked
+            } else {
+                t
+            }
+        })
+    }
+
+    /// Every use case, sorted by name, with unknown states as `Blocked`.
+    pub fn cases(&self) -> Vec<(&str, TermsState)> {
+        let mut v: Vec<_> = self
+            .cases
+            .keys()
+            .filter_map(|k| Some((k.as_str(), self.case(k)?)))
+            .collect();
+        v.sort_by_key(|(k, _)| *k);
+        v
+    }
+}
+
+/// One agent CLI the app knows how to run (`clis`, m3-plano §3).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct CliMeta {
+    /// snake_case vendor (`claude_code`, `codex`, `opencode`, `antigravity`).
+    pub vendor: String,
+    /// Executable name looked up on the machine.
+    pub exe: String,
+    /// The vendor's installer page; the app never installs (RNF-OSS-09).
+    pub install_url: String,
+    /// Lowest version with a recorded contract (S-04); below it: `blocked_version`.
+    pub min_version: String,
+    #[serde(default)]
+    pub blocked_versions: Vec<String>,
+    /// Official hashes, when the vendor publishes them.
+    #[serde(default)]
+    pub releases: Vec<CliRelease>,
+    /// Variables removed from the CLI's environment and zeroed in its settings:
+    /// they change where it connects or who it says it is (§8.3, rule 2).
+    #[serde(default)]
+    pub env_denylist: Vec<String>,
+    /// Variables copied, by name and as opaque values, into this CLI's child
+    /// only (§8.3, rule 1c).
+    #[serde(default)]
+    pub env_allow: Vec<String>,
+    /// More paths (relative to the home) for the deny list of the app's tools;
+    /// the built-in list is never shortened by the catalog.
+    #[serde(default)]
+    pub deny_paths: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct CliRelease {
+    pub version: String,
+    /// `<os>-<arch>` as Rust names them (`linux-x86_64`, `windows-x86_64`).
+    pub platform: String,
+    pub sha256: String,
+}
+
+impl CliMeta {
+    /// Integrity of an installed copy (m3-plano §4): a blocked or too old
+    /// version first, then the hash against the vendor's for this version and
+    /// platform; no published hash is `Unverifiable`.
+    pub fn integrity(&self, version: Option<&str>, sha256: &str, platform: &str) -> CliIntegrity {
+        let Some(version) = version else {
+            return CliIntegrity::BlockedVersion;
+        };
+        if self.blocked_versions.iter().any(|b| b == version)
+            || version_lt(version, &self.min_version)
+        {
+            return CliIntegrity::BlockedVersion;
+        }
+        match self
+            .releases
+            .iter()
+            .find(|r| r.version == version && r.platform == platform)
+        {
+            Some(r) if r.sha256.eq_ignore_ascii_case(sha256) => CliIntegrity::Verified,
+            Some(_) => CliIntegrity::Mismatch,
+            None => CliIntegrity::Unverifiable,
+        }
+    }
+}
+
+/// `a < b` for dotted numeric versions; missing parts count as 0.
+fn version_lt(a: &str, b: &str) -> bool {
+    let nums = |v: &str| -> Vec<u64> { v.split('.').map(|p| p.parse().unwrap_or(0)).collect() };
+    let (a, b) = (nums(a), nums(b));
+    let n = a.len().max(b.len());
+    (0..n)
+        .map(|i| a.get(i).unwrap_or(&0).cmp(b.get(i).unwrap_or(&0)))
+        .find(|o| o.is_ne())
+        .is_some_and(|o| o.is_lt())
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -232,6 +344,8 @@ struct Doc {
     models: HashMap<String, Vec<ModelMeta>>,
     #[serde(default)]
     terms: Vec<TermsEntry>,
+    #[serde(default)]
+    clis: Vec<CliMeta>,
 }
 
 /// A verified catalog.
@@ -342,21 +456,25 @@ impl Catalog {
     /// `case` (`desktop_interactive`, `server_routine`...). `None`: not in the
     /// catalog; the caller decides (SRS §8.5).
     pub fn terms(&self, vendor: &str, auth: &str, case: &str) -> Option<TermsState> {
+        self.terms_entry(vendor, auth)?.case(case)
+    }
+
+    /// The whole terms entry of `vendor` paid by `auth`.
+    pub fn terms_entry(&self, vendor: &str, auth: &str) -> Option<&TermsEntry> {
         self.doc
             .terms
             .iter()
-            .find(|t| t.vendor == vendor && t.auth == auth)?
-            .cases
-            .get(case)
-            .copied()
-            // An unknown state from a newer catalog never allows use.
-            .map(|t| {
-                if t == TermsState::Unknown {
-                    TermsState::Blocked
-                } else {
-                    t
-                }
-            })
+            .find(|t| t.vendor == vendor && t.auth == auth)
+    }
+
+    /// The agent CLIs of this catalog, in its order.
+    pub fn clis(&self) -> &[CliMeta] {
+        &self.doc.clis
+    }
+
+    pub fn cli(&self, vendor: Vendor) -> Option<&CliMeta> {
+        let key = vendor_key(vendor);
+        self.doc.clis.iter().find(|c| c.vendor == key)
     }
 }
 

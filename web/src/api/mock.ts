@@ -1,5 +1,8 @@
 import type {
   AddApiKeyParams,
+  CliConnectParams,
+  CliDetection,
+  CliTerms,
   Agent,
   ApiError,
   Approval,
@@ -97,6 +100,27 @@ export type MockOptions = {
 
 export const MOCK_PASSWORD = "correct horse battery";
 const PRICES_AS_OF = "2026-12-10";
+
+const terms = (vendor: string, uncertain: string[] = ["server_routine", "channel_owner"]): CliTerms => ({
+  read_at: "2026-12-03",
+  source: "https://example.com/terms",
+  summary_key: `terms.${vendor}.subscription`,
+  cases: [
+    { case: "desktop_interactive", state: "allowed" },
+    ...uncertain.map((c) => ({ case: c, state: "uncertain" as const })),
+    { case: "channel_guest", state: "blocked" },
+    { case: "webhook", state: "blocked" },
+  ],
+  server_requires_ack: vendor === "claude_code" || vendor === "codex",
+});
+
+/** The CLIs of the simulated machine: Claude logged in, Codex not checked, OpenCode missing, agy logged out. */
+const MOCK_CLIS: { vendor: Vendor; exe: string; version: string | null; login: "logged_in" | "logged_out" | "unknown"; gaps: string[] }[] = [
+  { vendor: "claude_code", exe: "claude", version: "2.1.357", login: "logged_in", gaps: [] },
+  { vendor: "codex", exe: "codex", version: "0.175.0", login: "unknown", gaps: [] },
+  { vendor: "opencode", exe: "opencode", version: null, login: "unknown", gaps: ["no_network_filter", "proc_visible"] },
+  { vendor: "antigravity", exe: "agy", version: "1.5.28", login: "logged_out", gaps: [] },
+];
 const PRICE_VERSION = "2026.12.10";
 const OLD_PRICE_VERSION = "2026.12.01";
 
@@ -136,6 +160,10 @@ const VENDOR_NAME: Record<Vendor, string> = {
   openai_compat: "OpenAI-compatible",
   ollama: "Ollama",
   lmstudio: "LM Studio",
+  claude_code: "Claude Code",
+  codex: "Codex",
+  opencode: "OpenCode",
+  antigravity: "Antigravity",
 };
 
 const HOST: Record<Vendor, string> = {
@@ -146,6 +174,10 @@ const HOST: Record<Vendor, string> = {
   openai_compat: "",
   ollama: "127.0.0.1",
   lmstudio: "127.0.0.1",
+  claude_code: "",
+  codex: "",
+  opencode: "",
+  antigravity: "",
 };
 
 const ALL_LEVELS: ReasoningEffort[] = ["off", "low", "medium", "high"];
@@ -171,7 +203,7 @@ const p = (input: number, output: number, cache_read: number | null = null, cach
   cache_write,
 });
 
-const API_MODELS: Record<Exclude<Vendor, "ollama" | "lmstudio">, Model[]> = {
+const API_MODELS: Record<Exclude<Vendor, "ollama" | "lmstudio" | "claude_code" | "codex" | "opencode" | "antigravity">, Model[]> = {
   anthropic: [
     m("claude-sonnet-4-5", "Claude Sonnet 4.5", 200_000, p(3_000_000, 15_000_000, 300_000, 3_750_000), ALL_LEVELS),
     m("claude-haiku-4-5", "Claude Haiku 4.5", 200_000, p(1_000_000, 5_000_000, 100_000, 1_250_000)),
@@ -336,6 +368,7 @@ export class MockTransport implements Transport {
       key_hint: "a1b2",
       status: keyLost ? "key_lost" : "connected",
       status_detail: null,
+      cli: null,
     };
     const openrouter: Provider = {
       id: "prv_openrouter",
@@ -347,6 +380,7 @@ export class MockTransport implements Transport {
       key_hint: "9f3c",
       status: keyLost ? "key_lost" : "error",
       status_detail: keyLost ? null : "invalid_api_key",
+      cli: null,
     };
     this.#providers.push(anthropic, openrouter);
     this.#models.set(anthropic.id, API_MODELS.anthropic);
@@ -494,12 +528,21 @@ export class MockTransport implements Transport {
       }
     }
     else {
-      existing = { id, kind: "local", vendor: l.vendor, billing: "local", label: VENDOR_NAME[l.vendor], base_url, key_hint: null, status, status_detail: detail };
+      existing = { id, kind: "local", vendor: l.vendor, billing: "local", label: VENDOR_NAME[l.vendor], base_url, key_hint: null, status, status_detail: detail, cli: null };
       this.#providers.push(existing);
       this.#status(existing);
     }
     this.#models.set(id, l.models.map((name) => m(name, name, 8192, FREE)));
     return existing;
+  }
+
+  #verifyCli(p: Provider, terms_read_at: string | null): Provider {
+    const c = MOCK_CLIS.find((x) => x.vendor === p.vendor);
+    const login = c?.login ?? "unknown";
+    p.cli = { exe_path: `/home/user/.local/bin/${c?.exe}`, version: c?.version ?? null, integrity: "unverifiable", auth_state: login, terms_read_at, checked_at: new Date().toISOString() };
+    Object.assign(p, login === "logged_in" ? { status: "connected", status_detail: null } : login === "logged_out" ? { status: "error", status_detail: "cli_logged_out" } : { status: "detected", status_detail: null });
+    this.#status(p);
+    return p;
   }
 
   #status(p: Provider) {
@@ -609,6 +652,37 @@ export class MockTransport implements Transport {
           this.#status(provider);
         }
         return provider;
+      }
+      case "provider.detect_clis":
+        return {
+          clis: MOCK_CLIS.map((c): CliDetection => ({
+            vendor: c.vendor,
+            label: VENDOR_NAME[c.vendor],
+            exe: c.exe,
+            install_url: "https://example.com/install",
+            min_version: "1.0.0",
+            found: c.version ? { exe_path: `/home/user/.local/bin/${c.exe}`, version: c.version, integrity: "unverifiable" } : null,
+            terms: terms(c.vendor),
+            provider: this.#providers.find((x) => x.kind === "cli" && x.vendor === c.vendor) ?? null,
+            isolation: c.gaps.length ? ISOLATION.partial : ISOLATION.full,
+            gaps: c.gaps,
+          })),
+        };
+      case "provider.cli_connect": {
+        const { vendor, terms_read_at } = params as CliConnectParams;
+        const c = MOCK_CLIS.find((x) => x.vendor === vendor);
+        if (!c?.version) throw err("cli_not_found", { vendor: VENDOR_NAME[vendor] }, false);
+        if (terms_read_at !== "2026-12-03") throw err("terms_changed", {}, false);
+        let provider = this.#providers.find((x) => x.kind === "cli" && x.vendor === vendor);
+        if (!provider) {
+          provider = { id: `prv_${vendor}`, kind: "cli", vendor, billing: "subscription", label: VENDOR_NAME[vendor], base_url: null, key_hint: null, status: "detected", status_detail: null, cli: null };
+          this.#providers.push(provider);
+        }
+        return this.#verifyCli(provider, terms_read_at);
+      }
+      case "provider.cli_verify": {
+        const provider = this.#provider((params as { provider_id: string }).provider_id);
+        return this.#verifyCli(provider, provider.cli?.terms_read_at ?? null);
       }
       case "provider.remove": {
         const { provider_id } = params as { provider_id: string };
@@ -731,6 +805,7 @@ export class MockTransport implements Transport {
       key_hint: a.key.slice(-4),
       status: "connected",
       status_detail: null,
+      cli: null,
     };
     this.#providers.push(provider);
     this.#models.set(provider.id, a.vendor in API_MODELS ? API_MODELS[a.vendor as keyof typeof API_MODELS] : []);

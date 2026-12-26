@@ -16,6 +16,7 @@ macro_rules! now {
 pub mod agents;
 pub mod approvals;
 pub mod audit;
+pub mod cli_runtimes;
 pub mod grants;
 pub mod instance;
 pub mod mcp;

@@ -24,6 +24,8 @@ const LIST_TIMEOUT: Duration = Duration::from_secs(15);
 pub struct ProviderView {
     pub row: providers::Provider,
     pub key_hint: Option<String>,
+    /// What was last found of the CLI (`kind = cli` only).
+    pub cli: Option<oly_store::repo::cli_runtimes::CliRuntime>,
 }
 
 fn api_vendor(v: Vendor) -> bool {
@@ -295,6 +297,9 @@ impl Core {
     /// On a `detected` local server it is also the owner's confirmation (S-16).
     pub async fn provider_test(&self, id: &str) -> Result<ProviderView, ApiError> {
         let p = self.provider(id).await?;
+        if p.kind == ProviderKind::Cli {
+            return self.provider_cli_verify(id).await;
+        }
         match self.client(&p).await {
             Ok((client, cx)) => match list_models(&*client.model, &cx, &self.redactor).await {
                 Ok(_) => {
@@ -363,6 +368,20 @@ impl Core {
     /// `model.list`: the endpoint's live list; `oly-api` joins it with the catalog.
     pub async fn models(&self, id: &str) -> Result<(Vendor, Vec<RemoteModel>), ApiError> {
         let p = self.provider(id).await?;
+        // A CLI has no model endpoint the app may call (§8.1): the catalog's list.
+        if p.kind == ProviderKind::Cli {
+            let models = self
+                .catalog
+                .models(p.vendor)
+                .iter()
+                .map(|m| RemoteModel {
+                    id: m.id.clone(),
+                    label: Some(m.label.clone()),
+                    context_window: m.context_window,
+                })
+                .collect();
+            return Ok((p.vendor, models));
+        }
         let (client, cx) = self.client(&p).await?;
         Ok((
             p.vendor,
@@ -379,7 +398,7 @@ impl Core {
             .ok_or_else(not_found)
     }
 
-    async fn provider_view(&self, id: &str) -> Result<ProviderView, ApiError> {
+    pub(crate) async fn provider_view(&self, id: &str) -> Result<ProviderView, ApiError> {
         let id = id.to_owned();
         self.store
             .read(move |c| providers::get(c, &id)?.map(|row| view(c, row)).transpose())
@@ -583,7 +602,11 @@ fn view(c: &rusqlite::Connection, row: providers::Provider) -> rusqlite::Result<
         Some(sid) => secrets::get(c, sid)?.map(|s| s.fingerprint),
         None => None,
     };
-    Ok(ProviderView { row, key_hint })
+    let cli = match row.kind {
+        ProviderKind::Cli => oly_store::repo::cli_runtimes::get(c, &row.id)?,
+        _ => None,
+    };
+    Ok(ProviderView { row, key_hint, cli })
 }
 
 /// The address class pinned at the first connection (S-11).

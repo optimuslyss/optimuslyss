@@ -62,6 +62,9 @@
     "allow-audit-export",
     "allow-settings-get",
     "allow-settings-update",
+    "allow-provider-detect-clis",
+    "allow-provider-cli-connect",
+    "allow-provider-cli-verify",
     "allow-app-subscribe"
   ]
 }

@@ -22,6 +22,7 @@ mod approvals;
 pub mod audit;
 mod avatar;
 mod chat;
+pub mod clis;
 pub mod connector;
 pub mod grants;
 pub mod mcp;

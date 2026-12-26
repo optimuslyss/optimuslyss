@@ -208,3 +208,37 @@ describe("providers list and detail", () => {
     expect((await within(dialog).findByRole("alert")).textContent).toBe("Nada respondeu em 127.0.0.1:9999. Confira se o Ollama está aberto e se a porta está certa.");
   });
 });
+
+describe("agent CLIs (HUB-03)", () => {
+  it("lists the CLIs, shows the terms with their date and the risk before connecting, then lands on the provider", async () => {
+    const { user } = renderApp({ scenario: "empty", route: "/providers/clis" });
+    await ready();
+    expect(await screen.findByRole("heading", { level: 1, name: "CLIs de agente" })).toBeTruthy();
+    const claude = (await screen.findByText("Claude Code")).closest("li") as HTMLElement;
+    expect(within(claude).getByText("2.1.357")).toBeTruthy();
+    // Not installed: the installer link, never an install button.
+    const opencode = screen.getByText("OpenCode").closest("li") as HTMLElement;
+    expect(within(opencode).getByText("Não instalado")).toBeTruthy();
+    expect((within(opencode).getByRole("button", { name: "Conectar" }) as HTMLButtonElement).disabled).toBe(true);
+    await user.click(within(claude).getByRole("button", { name: "Conectar" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Conectar o Claude Code" });
+    expect(within(dialog).getByText(/Termos lidos em 03\/12\/2026/)).toBeTruthy();
+    expect(within(dialog).getByText("O risco de limitação ou suspensão da conta é seu.")).toBeTruthy();
+    await expectAccessible(dialog);
+    await user.click(within(dialog).getByRole("button", { name: "Entendi, conectar" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Claude Code" })).toBeTruthy();
+    expect(screen.getByText("Logado")).toBeTruthy();
+    expect(screen.getByText("Termos vistos em")).toBeTruthy();
+    await expectAccessible();
+  });
+
+  it("a CLI that is not logged in says how to log in, and the app never logs in for Claude", async () => {
+    const { user } = renderApp({ scenario: "empty", route: "/providers/clis" });
+    await ready();
+    const agy = (await screen.findByText("Antigravity")).closest("li") as HTMLElement;
+    await user.click(within(agy).getByRole("button", { name: "Conectar" }));
+    await user.click(await screen.findByRole("button", { name: "Entendi, conectar" }));
+    expect(await screen.findByText("O Antigravity não está logado. Entre pelo próprio Antigravity num terminal e volte aqui.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Já entrei, verificar" })).toBeTruthy();
+  });
+});

@@ -11,6 +11,7 @@ pub mod acp;
 pub mod agy;
 pub mod claude;
 pub mod codex;
+pub mod detect;
 
 use oly_sandbox::Gap;
 use serde_json::Value;
@@ -19,7 +20,7 @@ use serde_json::Value;
 /// caps the isolation level at `Partial`, even on a kernel with Landlock ABI 9.
 pub const CLAUDE_GAPS: &[Gap] = &[];
 pub const CODEX_GAPS: &[Gap] = &[Gap::WritableConfigRoot];
-pub const OPENCODE_GAPS: &[Gap] = &[Gap::NoNetworkFilter];
+pub const OPENCODE_GAPS: &[Gap] = &[Gap::NoNetworkFilter, Gap::ProcVisible];
 pub const AGY_GAPS: &[Gap] = &[Gap::SharedTerminals];
 
 #[derive(Debug, Clone, PartialEq)]

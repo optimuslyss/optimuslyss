@@ -133,6 +133,7 @@ fn policy(network: bool) -> SpawnPolicy {
         read_write: vec!["/dev/null".into()],
         read_only: vec![],
         network,
+        tcp: crate::ExtraTcp::None,
         envs: vec![],
         limits: Limits::AGENT,
     }

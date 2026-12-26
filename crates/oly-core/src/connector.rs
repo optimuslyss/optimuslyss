@@ -235,6 +235,10 @@ pub fn vendor_label(v: Vendor) -> &'static str {
         Vendor::Openrouter => "OpenRouter",
         Vendor::Ollama => "Ollama",
         Vendor::Lmstudio => "LM Studio",
+        Vendor::ClaudeCode => "Claude Code",
+        Vendor::Codex => "Codex",
+        Vendor::Opencode => "OpenCode",
+        Vendor::Antigravity => "Antigravity",
         _ => "OpenAI-compatível",
     }
 }

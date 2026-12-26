@@ -36,10 +36,23 @@ pub struct SpawnPolicy {
     /// `false`: no network socket at all (seccomp, any kernel). `true`: TCP
     /// connect to ports 80 and 443 only (Landlock ABI >= 4).
     pub network: bool,
+    /// TCP beyond `network`: none (`shell_run`, MCP), the app's MCP bridge
+    /// port, or no TCP filter at all (a CLI with the `NoNetworkFilter` gap).
+    pub tcp: ExtraTcp,
     /// Environment variables kept besides [`BASE_ENV`] and `TMPDIR`; values
     /// come from `envs` (MCP secrets), never from the app's environment.
     pub envs: Vec<(String, String)>,
     pub limits: Limits,
+}
+
+/// TCP a child gets besides the web ports of [`SpawnPolicy::network`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExtraTcp {
+    None,
+    /// Also connect to these ports (the loopback MCP bridge).
+    Ports(Vec<u16>),
+    /// TCP not filtered: any port, bind included. Only with the matching [`Gap`].
+    Any,
 }
 
 /// Limits of the whole process tree (A-08 item 4): `RLIMIT_AS`/`RLIMIT_NPROC`
@@ -55,6 +68,16 @@ impl Limits {
     pub const AGENT: Limits = Limits {
         memory_bytes: 2 << 30,
         max_processes: 256,
+    };
+
+    /// The agent CLIs (m3-plano §7). No address-space cap: V8 (Node, Bun) and
+    /// the Go runtime reserve tens of GiB of virtual memory they never touch,
+    /// and fail to start under `RLIMIT_AS`.
+    // shortcut: no real memory cap for the CLIs; add a cgroup `memory.max`
+    // once the app has a delegated cgroup.
+    pub const CLI: Limits = Limits {
+        memory_bytes: u64::MAX,
+        max_processes: 512,
     };
 }
 
@@ -202,6 +225,9 @@ pub enum Gap {
     SharedTerminals,
     /// TCP is not filtered (OpenCode connects to its own ephemeral port).
     NoNetworkFilter,
+    /// `/proc` is readable (OpenCode's Bun runtime aborts without it): the
+    /// command lines and environments of the user's other processes too.
+    ProcVisible,
 }
 
 impl Level {

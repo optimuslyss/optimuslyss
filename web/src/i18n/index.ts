@@ -53,7 +53,7 @@ export function errorText(t: T, e: { code: string; message_key: string; params: 
   return t(hasKey(e.message_key) ? e.message_key : "errors.unknown", params);
 }
 
-const VENDOR_IDS = { anthropic: 1, openai: 1, gemini: 1, openrouter: 1, openai_compat: 1, ollama: 1, lmstudio: 1 } satisfies Record<Vendor, 1>;
+const VENDOR_IDS = { anthropic: 1, openai: 1, gemini: 1, openrouter: 1, openai_compat: 1, ollama: 1, lmstudio: 1, claude_code: 1, codex: 1, opencode: 1, antigravity: 1 } satisfies Record<Vendor, 1>;
 
 export function useT(): T {
   const { lang } = usePrefs();

@@ -58,6 +58,7 @@ mod linux {
             read_write: vec![cwd.to_owned(), "/dev/null".into()],
             read_only: vec![],
             network: false,
+            tcp: oly_sandbox::ExtraTcp::None,
             envs: vec![],
             limits: oly_sandbox::Limits::AGENT,
         }

@@ -26,6 +26,11 @@ pub enum Vendor {
     OpenaiCompat,
     Ollama,
     Lmstudio,
+    /// Agent CLIs (M3, SRS §8.1): only ever an agent runtime, never a `ModelProvider`.
+    ClaudeCode,
+    Codex,
+    Opencode,
+    Antigravity,
 }
 
 /// Provider family (SRS §8.1). M1 has `api` and `local`.
@@ -35,6 +40,8 @@ pub enum Vendor {
 pub enum ProviderKind {
     Api,
     Local,
+    /// An official agent CLI run as a child process (M3, HUB-03).
+    Cli,
 }
 
 /// How usage is paid (SRS §5 `providers.billing`).
@@ -65,6 +72,29 @@ pub enum ProviderStatus {
     KeyLost,
     /// The catalog terms block this vendor for the use case (SRS §8.4).
     Blocked,
+}
+
+/// Integrity of an installed agent CLI (SRS §8.3, rule 2; m3-plano §4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum CliIntegrity {
+    /// Hash equal to the vendor's for this version and platform.
+    Verified,
+    /// No official hash to compare with: runs on the desktop, with a notice.
+    Unverifiable,
+    /// Hash differs from the vendor's for the same version: blocked (`cli_modified`).
+    Mismatch,
+    /// Version blocked by the catalog or below its minimum: blocked (`cli_blocked`).
+    BlockedVersion,
+}
+
+/// Whether the CLI says it is logged in, asked through the CLI itself (§8.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum CliAuthState {
+    Unknown,
+    LoggedIn,
+    LoggedOut,
 }
 
 /// A model on a configured provider.

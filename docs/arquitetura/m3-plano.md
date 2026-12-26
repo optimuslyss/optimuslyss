@@ -66,7 +66,6 @@ CREATE TABLE cli_runtimes (
   terms_read_at TEXT,                 -- terms version the owner saw when connecting (HUB-03)
   checked_at TEXT NOT NULL
 );
-CREATE UNIQUE INDEX one_subscription_per_vendor ON providers(vendor) WHERE billing = 'subscription';
 CREATE TABLE agent_projects (agent_id TEXT REFERENCES agents(id) ON DELETE CASCADE, project_id TEXT REFERENCES projects(id) ON DELETE CASCADE, PRIMARY KEY(agent_id, project_id));
 CREATE TABLE teams (
   id TEXT PRIMARY KEY, name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 60),
@@ -95,7 +94,7 @@ CREATE INDEX tasks_by_root ON tasks(root_id);
 ```
 
 - `task_steps.payload_blob` do SRS fica de fora: o repositório de blobs só existe no M4. O detalhe de cada passo continua no transcript da conversa da tarefa (M2), e o passo guarda só o resumo.
-- O `kind = 'cli'` e `billing = 'subscription'` já cabem nos `CHECK` de `providers`. O índice `one_subscription_per_vendor` impõe a regra 4 da §8.3 (uma conta por CLI por instância).
+- O `kind = 'cli'` e `billing = 'subscription'` já cabem nos `CHECK` de `providers`, e o índice `one_subscription_per_vendor` (regra 4 da §8.3: uma conta por CLI por instância) existe desde o M1.
 - A migration de descida apaga as tabelas novas e o índice. Antes de migrar, há backup, como no M1.
 
 ## 3. Catálogo: seção `clis`
@@ -110,21 +109,20 @@ A seção `terms` ganha entradas `claude_code`, `codex`, `opencode` e `antigravi
   "releases": [],
   "env_denylist": ["ANTHROPIC_BASE_URL", "ANTHROPIC_CUSTOM_HEADERS", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"],
   "env_allow": ["CLAUDE_CODE_OAUTH_TOKEN"],
-  "credential_paths": ["~/.claude/.credentials.json", "~/.claude.json"],
-  "config_dirs": ["~/.claude"],
-  "gaps": []
+  "deny_paths": []
 }]
 ```
 
 - `releases` traz os hashes oficiais por versão e plataforma, quando o fornecedor publica. Vazio significa `unverifiable`: roda no desktop com aviso (§8.3, regra 2).
-- `credential_paths` e `config_dirs` entram na lista de negação do `oly-policy`, somados aos embutidos. O catálogo só acrescenta caminhos, nunca tira um embutido.
+- A lista embutida do `oly-policy` (`HOME_DENY`) já nega as pastas dos quatro CLIs (`~/.claude`, `~/.claude.json`, `~/.codex`, `~/.gemini`, `~/.config/opencode`, `~/.local/share/opencode`...). `deny_paths` (relativos à pasta pessoal) só acrescentam caminhos novos, nunca tiram um embutido.
+- As lacunas de cada CLI ficam no código (`oly_agents::cli::detect::profile`), junto das pastas que ele usa: mudam com o código que o roda, não com o catálogo.
 - `env_allow` é a única lista de variáveis do ambiente do app que passa ao filho daquele CLI, além do `BASE_ENV`. As variáveis passam por nome e com valor opaco (§8.3, regra 1c).
 
 ## 4. Detecção, termos e integridade (a)
 
 - **`provider.detect_clis`** procura cada `exe` do catálogo no `PATH` e nos locais padrão (`~/.local/bin`, `~/.bun/bin`, `~/.npm-global/bin`, `/usr/local/bin`). Para cada um, faz o `canonicalize` e calcula o SHA-256 do executável resolvido. A versão vem de `--version`, rodado sob o sandbox (sem rede, sem escrita, 5 s). Não instala nada (RNF-OSS-09): o que falta aparece com o link `install_url`.
 - **Integridade:** hash igual ao de `releases` → `verified`; versão em `blocked_versions` ou abaixo de `min_version` → `blocked_version`; hash diferente para a mesma versão e plataforma → `mismatch` (bloqueado, `cli_modified`); sem manifesto → `unverifiable`.
-- **Ligar um CLI** (`provider.cli_connect {vendor}`): a tela mostra o termo em uma frase, com link e data, e o aviso de risco da conta (HUB-03). O núcleo grava o provedor (`kind = cli`, `billing = subscription`) e a linha de `cli_runtimes`, com o `terms_read_at` da versão de termos que a tela mostrou. Uma versão de termos diferente na hora do pedido recusa com `terms_changed`.
+- **Ligar um CLI** (`provider.cli_connect {vendor, terms_read_at}`): a tela mostra o termo em uma frase, com link e data, e o aviso de risco da conta (HUB-03). Os termos vêm na própria resposta do `provider.detect_clis`; não há `provider.terms` à parte. O núcleo grava o provedor (`kind = cli`, `billing = subscription`) e a linha de `cli_runtimes`, com o `terms_read_at` da versão de termos que a tela mostrou. Uma versão de termos diferente na hora do pedido recusa com `terms_changed`.
 - **Verificar login** (`provider.cli_verify`), sempre pelo próprio CLI, sob o sandbox e sem gastar cota:
 
   | CLI | Comando | O núcleo lê |
@@ -134,7 +132,8 @@ A seção `terms` ganha entradas `claude_code`, `codex`, `opencode` e `antigravi
   | OpenCode | `opencode auth list` | se há alguma integração |
   | agy | `agy usage --json` | `status == "SUCCESS"` e a cota |
 
-  O resto da resposta (e-mail, organização, plano) é descartado sem ir para log, auditoria ou evento (S-04, risco 3).
+  O resto da resposta (e-mail, organização, plano) é descartado sem ir para log, auditoria ou evento (S-04, risco 3). O Codex fica `unknown` até a fatia (d), que traz o cliente do `app-server`.
+- **Login de terceiros:** o `opencode auth list` mostra os provedores com credencial guardada. Uma credencial OAuth da Anthropic no OpenCode (plugin que reaproveita o login do claude.ai) bloqueia o provedor com `cli_third_party_login` (§8.3, regra 2). A tela diz como resolver (`opencode auth logout`).
 - **Login pelo app** (`provider.cli_login_start`): só Codex (`account/login/start`, device code ou navegador) e `agy`. O Claude nunca: a tela mostra "rode `claude` num terminal e use `/login`" e o botão "já entrei, verificar". Qualquer outro vendor recebe `cli_login_not_allowed`.
 - A detecção roda ao abrir o hub e por "detectar de novo", nunca em segundo plano.
 
@@ -189,7 +188,10 @@ pub async fn run_cli_turn(adapter: &dyn CliAdapter, session: &mut CliSession, in
 | rede | TCP 443 e a porta da ponte em `127.0.0.1` | idem | idem | idem |
 | filtro (D-6) | kernel < 7.1: `deny_unix` + `deny_io_uring` | idem | idem | idem |
 | lacunas (S-03) | nenhuma | `WritableConfigRoot` some com o `CODEX_HOME` do app | `NoNetworkFilter` | `SharedTerminals` some sem `/dev/pts` (shell do `agy` desligado) |
-| limites | 4 GiB de memória, 512 processos, sem limite de tempo por turno (o CLI roda horas); para sem saída por 30 min → `cli_stalled` | idem | idem | idem |
+| limites | `Limits::CLI`: 512 processos e **sem** `RLIMIT_AS` (V8 e o runtime do Go reservam dezenas de GiB de memória virtual e não sobem com o limite de 2 GiB do `shell_run`); sem limite de tempo por turno (o CLI roda horas); para sem saída por 30 min → `cli_stalled` | idem | idem | idem |
+| dispositivos | `/dev/urandom` (leitura) e `/dev/null` (escrita): o Bun aborta sem eles | idem | idem; mais `/proc` (o Bun do OpenCode aborta sem ele), com a lacuna `ProcVisible` | idem |
+
+**DNS:** em Fedora e Ubuntu o `/etc/resolv.conf` é um link para `/run/systemd/resolve/stub-resolv.conf`, e o Landlock julga o alvo. Com rede liberada, o `oly-sandbox` libera só esse arquivo, para leitura. Isso corrige também o `shell_run` com rede e os servidores MCP com rede do M2, que ficavam sem DNS nessas distribuições.
 
 O CLI precisa ler e gravar a própria pasta de configuração, onde está o login dele. Isso não fere a regra 1 da §8.3: quem abre o arquivo é o CLI, dentro do processo dele. O núcleo e as ferramentas do app seguem sem acesso.
 
@@ -236,7 +238,7 @@ Cada recusa gera auditoria (`gate.denied`, com o código) e um `ApiError` com c�
 
 | Domínio | Comandos |
 |---|---|
-| provider | `provider.detect_clis`, `provider.cli_connect`, `provider.cli_verify`, `provider.cli_login_start`, `provider.terms` |
+| provider | `provider.detect_clis` (com os termos), `provider.cli_connect`, `provider.cli_verify`, `provider.cli_login_start` (fatia d) |
 | project | `project.create`, `project.update`, `project.archive`, `project.list`, `project.get`, `project.overview`, `project.timeline`, `project.request`, `project.agents_set` |
 | team | `team.create`, `team.update`, `team.delete`, `team.list`, `team.get` |
 | task | `task.list`, `task.get`, `task.steps`, `task.pause`, `task.resume`, `task.reassign`, `task.retry` |
@@ -247,24 +249,24 @@ Eventos: `task.step` (`TaskStep`), `agent.status`, `slot.usage`, `timeline.added
 
 ## 11. Códigos de erro novos (`ApiError.code`)
 
-`cli_not_found`, `cli_modified`, `cli_blocked`, `cli_logged_out`, `cli_login_not_allowed`, `cli_stalled`, `cli_session_lost` (aviso), `terms_blocked`, `terms_changed`, `subscription_owner_only`, `subscription_exists`, `waiting_quota`, `team_depth`, `team_limit`, `team_cycle`, `team_stalled`, `project_needs_team`, `project_folder_denied`, `task_not_pausable`, `task_not_reassignable`.
+`cli_not_found`, `cli_modified`, `cli_blocked`, `cli_logged_out`, `cli_third_party_login`, `cli_login_not_allowed`, `cli_stalled`, `cli_session_lost` (aviso), `terms_blocked`, `terms_changed`, `subscription_owner_only`, `subscription_exists`, `waiting_quota`, `team_depth`, `team_limit`, `team_cycle`, `team_stalled`, `project_needs_team`, `project_folder_denied`, `task_not_pausable`, `task_not_reassignable`.
 
 ## 12. Modelo de ameaças do M3
 
-Continua a numeração do `ameacas-m2.md`.
+Continua a numeração do `ameacas-m2.md`, que vai até a A-23.
 
 | Id | Ameaça | Controle |
 |---|---|---|
-| A-19 | O app lê, copia ou exporta a credencial de um CLI | Lista de negação embutida + `credential_paths` do catálogo, aplicada às ferramentas, ao exportador e ao backup; a verificação de login usa o CLI; teste automatizado: `fs_read` e o exportador recusam cada caminho (critério do roadmap) |
-| A-20 | Variável de credencial vaza para outro filho | Ambiente limpo; `env_allow` só no filho do CLI dono; teste: o `shell_run` e o MCP stdio não veem `CLAUDE_CODE_OAUTH_TOKEN` mesmo com ela no ambiente do app |
-| A-21 | CLI modificado ou destino trocado | SHA-256 e `blocked_versions` no portão; `env_denylist` removida; `--settings` com `env` zerado no Claude (Q8); `--strict-mcp-config` |
-| A-22 | Outro processo local usa a ponte | A-18: loopback literal, token por sessão em tempo constante, `Host` exato, `Origin` recusado, token só por variável de ambiente, expira com a tarefa |
-| A-23 | Injeção de prompt atravessa a equipe | Resultado de filha envelopado como não confiável e com origem; resultado de CLI sempre contaminado (§6.1); o coordenador contaminado continua sob as regras de risco do M2 |
-| A-24 | Laço de delegação ou explosão de custo | Freios do §9.2; semáforo; auditoria de cada delegação |
-| A-25 | Quem não é o dono aciona uma assinatura | `principal` herdado da raiz e conferido no portão (regra 3); a ponte carrega o `principal` do token, não um parâmetro do CLI |
-| A-26 | Dados pessoais do `auth status` vazam | O núcleo lê só o booleano e a cota; o resto não vai para log, evento ou auditoria |
-| A-27 | O CLI roda fora da pasta | Landlock com as pastas do agente ou do projeto; `cwd` dentro delas; kernel < 7.1 → `Partial`, rotulado |
-| A-28 | Permissão do CLI concedida sem o dono ver | Pedido do CLI → mesmo cartão e diálogo nativo do M2, com a ação inteira (comando, arquivo, diff quando o CLI manda) |
+| A-24 | O app lê, copia ou exporta a credencial de um CLI | Lista de negação embutida + `credential_paths` do catálogo, aplicada às ferramentas, ao exportador e ao backup; a verificação de login usa o CLI; teste automatizado: `fs_read` e o exportador recusam cada caminho (critério do roadmap) |
+| A-25 | Variável de credencial vaza para outro filho | Ambiente limpo; `env_allow` só no filho do CLI dono; teste: o `shell_run` e o MCP stdio não veem `CLAUDE_CODE_OAUTH_TOKEN` mesmo com ela no ambiente do app |
+| A-26 | CLI modificado ou destino trocado | SHA-256 e `blocked_versions` no portão; `env_denylist` removida; `--settings` com `env` zerado no Claude (Q8); `--strict-mcp-config` |
+| A-27 | Outro processo local usa a ponte | A-18: loopback literal, token por sessão em tempo constante, `Host` exato, `Origin` recusado, token só por variável de ambiente, expira com a tarefa |
+| A-28 | Injeção de prompt atravessa a equipe | Resultado de filha envelopado como não confiável e com origem; resultado de CLI sempre contaminado (§6.1); o coordenador contaminado continua sob as regras de risco do M2 |
+| A-29 | Laço de delegação ou explosão de custo | Freios do §9.2; semáforo; auditoria de cada delegação |
+| A-30 | Quem não é o dono aciona uma assinatura | `principal` herdado da raiz e conferido no portão (regra 3); a ponte carrega o `principal` do token, não um parâmetro do CLI |
+| A-31 | Dados pessoais do `auth status` vazam | O núcleo lê só o booleano e a cota; o resto não vai para log, evento ou auditoria |
+| A-32 | O CLI roda fora da pasta | Landlock com as pastas do agente ou do projeto; `cwd` dentro delas; kernel < 7.1 → `Partial`, rotulado |
+| A-33 | Permissão do CLI concedida sem o dono ver | Pedido do CLI → mesmo cartão e diálogo nativo do M2, com a ação inteira (comando, arquivo, diff quando o CLI manda) |
 
 ## 13. Memória: orçamento
 
