@@ -99,14 +99,24 @@ describe("under 1100 px", () => {
     const menu = await screen.findByRole("button", { name: "Mostrar menu, 1 aprovação pendente" });
     expect(screen.queryByRole("navigation", { name: "Principal" })).toBeNull();
     await user.click(menu);
-    const drawer = await screen.findByRole("dialog", { name: "Período" });
+    const drawer = await screen.findByRole("dialog", { name: "Custos" });
     expect(within(drawer).getByRole("radio", { name: "Hoje" })).toBeTruthy();
     expect(within(drawer).getByRole("link", { name: "Conversas, 1 aprovação pendente" })).toBeTruthy();
     await expectAccessible(drawer);
     await user.click(within(drawer).getByRole("link", { name: "Agentes" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(await screen.findByRole("button", { name: /^Mostrar menu/ })).toBeTruthy();
     expect(location.hash).toMatch(/^#\/agents/);
+    // The page that had the opener is gone: the focus goes to the same button of the new one.
+    await screen.findByRole("heading", { level: 1, name: "Assistente" });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Mostrar menu/ })));
+  });
+
+  it("the changes of a session, which cover the chat, keep the menu", async () => {
+    window.matchMedia = vi.fn((q: string) => ({ ...wide(q), matches: false }));
+    const { user } = renderApp({ route: "/chat/thr_imposto", projects: true });
+    await user.click(await screen.findByRole("button", { name: "Mostrar alterações" }));
+    const panel = await screen.findByRole("complementary", { name: "Alterações" });
+    expect(within(panel).getByRole("button", { name: "Mostrar menu" })).toBeTruthy();
   });
 
   it("the first run can reach the sections too", async () => {

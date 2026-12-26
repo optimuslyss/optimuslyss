@@ -394,7 +394,7 @@ export const ptBR = {
   "errors.rpc_error": "O núcleo do app respondeu com um erro sem detalhes. Tente de novo; se continuar, abra uma issue com o código {{code}}.",
   "errors.unknown": "Algo deu errado e não sabemos o quê. Tente de novo; se continuar, abra uma issue com o código {{code}}.",
 
-  // M2 (docs/design/m2-estudio-de-agentes.md): what the always-loaded screens use (rail,
+  // M2 (docs/design/m2-estudio-de-agentes.md): what the always-loaded screens use (sections,
   // conversation, approval card, tool steps, errors). The studio screens bring their own
   // strings with their chunk (i18n/studio.*).
   "nav.agents": "Agentes",

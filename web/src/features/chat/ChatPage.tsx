@@ -67,7 +67,7 @@ export function ChatPage({ id }: { id?: string }) {
   }, [api, projectId, workspaceId]);
   useEffect(loadWorkspace, [loadWorkspace]);
 
-  if (!id && listMode === "bots" && usableModels(core).length === 0 && !core.threads?.length) 
+  if (!id && listMode === "bots" && usableModels(core).length === 0 && !core.threads?.length)
     return (
       <ListLayout list={<Logo className="m-auto size-14 text-muted" />} listTitle={t("chat.list.title")}>
         <ContentHeader />
@@ -384,7 +384,7 @@ function Conversation({
         case "compaction_stalled":
           return [{ label: t("chat.newChat"), run: () => navigate({ page: "chat" }) }, switchModel];
         case "utility_model_failed":
-          return [{ label: t("chat.context.chooseUtility"), run: () => navigate({ page: "settings" }) }];
+          return [{ label: t("chat.context.chooseUtility"), run: () => navigate({ page: "settings", section: "models" }) }];
       }
       const acts: ErrorAction[] = [];
       if (e.retryable && userText) acts.push({ label: t("chat.error.retry"), run: () => void send(userText) }, switchModel);
@@ -641,7 +641,7 @@ function Conversation({
             )
           )}
           {percent >= 75 && noUtility && (
-            <Banner tone="info" live={false} actions={<Button size="sm" onClick={() => navigate({ page: "settings" })}>{t("chat.context.chooseUtility")}</Button>}>
+            <Banner tone="info" live={false} actions={<Button size="sm" onClick={() => navigate({ page: "settings", section: "models" })}>{t("chat.context.chooseUtility")}</Button>}>
               {t("chat.context.noUtility")}
             </Banner>
           )}

@@ -111,7 +111,7 @@ export function CostsPage() {
   );
 
   return (
-    <ListLayout list={list} listTitle={t("costs.period")}>
+    <ListLayout list={list} listTitle={t("costs.title")}>
       <ContentHeader>
         <h1 className="font-semibold">{t("costs.title")}</h1>
         <span className="text-muted">{t(`costs.period.${period}` as MessageKey)}</span>

@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { PanelLeft } from "lucide-react";
 import { useCore } from "../core/core";
@@ -26,7 +26,9 @@ const WIDE = "(min-width: 1100px)";
 /** The content panel (design M3 4.2): raised over the sunken column. */
 export const panelClass = "my-2 mr-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-background";
 
-const ColumnCtx = createContext<{ slot: HTMLElement | null; from?: "left" | "right" }>({ slot: null });
+type Side = "left" | "right";
+/** `leftRef`: a section was chosen in the drawer, which goes away with its page; the next page takes the focus. */
+const ColumnCtx = createContext<{ wide: boolean; slot: HTMLElement | null; from?: Side; leftRef: RefObject<boolean> }>({ wide: true, slot: null, leftRef: { current: false } });
 const DrawerCtx = createContext<(() => void) | undefined>(undefined);
 
 /**
@@ -37,10 +39,11 @@ export function Column({ children }: { children: ReactNode }) {
   const wide = useMedia(WIDE);
   const { page } = useRoute();
   const [slot, setSlot] = useState<HTMLElement | null>(null);
-  const [seen, setSeen] = useState<{ page: typeof page; from?: "left" | "right" }>({ page });
+  const [seen, setSeen] = useState<{ page: typeof page; from?: Side }>({ page });
+  const leftRef = useRef(false);
   if (seen.page !== page) setSeen({ page, from: sideOf(seen.page, page) });
   return (
-    <ColumnCtx.Provider value={{ slot, from: seen.from }}>
+    <ColumnCtx.Provider value={{ wide, slot, from: seen.from, leftRef }}>
       {wide && (
         <aside className="flex w-list shrink-0 flex-col overflow-hidden">
           <div ref={setSlot} className="flex min-h-0 flex-1 flex-col" />
@@ -57,8 +60,9 @@ export function Column({ children }: { children: ReactNode }) {
  * sections are in a left drawer that closes when an item is chosen (design §4.3).
  */
 export function ListLayout({ list, listTitle, children }: { list: ReactNode; listTitle: string; children: ReactNode }) {
-  const wide = useMedia(WIDE);
-  const { slot, from } = useContext(ColumnCtx);
+  const { wide, slot, from, leftRef } = useContext(ColumnCtx);
+  // Once in, the list stays put: the column coming back from a drawer is not a change of section.
+  const [side, setSide] = useState(from);
   const [open, setOpen] = useState(false);
   const closeOnPick = (e: React.MouseEvent) => {
     if ((e.target as Element).closest("a[href^='#'], [data-close-list]")) setOpen(false);
@@ -68,7 +72,7 @@ export function ListLayout({ list, listTitle, children }: { list: ReactNode; lis
       {wide ? (
         slot &&
         createPortal(
-          <div data-from={from} className="anim-column flex min-h-0 flex-1 flex-col">
+          <div data-from={side} onAnimationEnd={() => setSide(undefined)} className="anim-column flex min-h-0 flex-1 flex-col">
             {list}
           </div>,
           slot,
@@ -76,8 +80,8 @@ export function ListLayout({ list, listTitle, children }: { list: ReactNode; lis
       ) : (
         <Sheet open={open} onOpenChange={setOpen} title={listTitle}>
           <div className="flex min-h-0 flex-1 flex-col" onClickCapture={closeOnPick}>
-            <div className="flex min-h-0 flex-1 flex-col">{list}</div>
-            <SectionNav />
+            {list}
+            <SectionNav onLeave={() => (leftRef.current = true)} />
           </div>
         </Sheet>
       )}
@@ -87,13 +91,20 @@ export function ListLayout({ list, listTitle, children }: { list: ReactNode; lis
 }
 
 /** Opens the drawer; only there when the column is one. Carries the pending approvals, which the drawer hides. */
-function DrawerToggle() {
+export function DrawerToggle() {
   const t = useT();
   const open = useContext(DrawerCtx);
+  const { leftRef } = useContext(ColumnCtx);
   const pending = useCore().pending.length;
+  const ref = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!leftRef.current || !ref.current) return;
+    leftRef.current = false;
+    ref.current.focus();
+  }, [leftRef]);
   if (!open) return null;
   return (
-    <IconButton label={pending ? t("nav.menu.pending", { count: pending }) : t("nav.menu")} onClick={open} className="relative">
+    <IconButton ref={ref} label={pending ? t("nav.menu.pending", { count: pending }) : t("nav.menu")} onClick={open} className="relative">
       <PanelLeft aria-hidden />
       {pending > 0 && (
         <span aria-hidden className="tabular absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-xs leading-none text-primary-foreground">
@@ -106,8 +117,10 @@ function DrawerToggle() {
 
 /** 48 px content header (design §4.1). */
 export function ContentHeader({ children }: { children?: ReactNode }) {
+  // With the column in a drawer, this is where F6 finds the way to it.
+  const drawer = useContext(DrawerCtx);
   return (
-    <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-4">
+    <header data-region={drawer && ""} className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-4">
       <DrawerToggle />
       {children}
     </header>

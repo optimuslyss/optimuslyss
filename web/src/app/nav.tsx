@@ -25,48 +25,56 @@ export function sideOf(from: Page, to: Page): "left" | "right" {
  * The app's sections, under the list (design M3 5.1): icons, and the open one grows to show its name.
  * The name is in every link, only out of sight in the others (no aria-label to disagree with it, WCAG 2.5.3).
  */
-export function SectionNav() {
+export function SectionNav({ onLeave }: { onLeave?: () => void }) {
   const t = useT();
   const { page: current } = useRoute();
   const pending = useCore().pending.length;
   return (
-    <nav aria-label={t("nav.main")} data-region className="m-2 flex shrink-0 gap-0.5 rounded-lg border border-border bg-surface p-1">
-      {SECTIONS.map(({ page, icon: Icon }) => {
-        const active = page === current;
-        const badge = page === "chat" && pending > 0;
-        return (
-          <Hint key={page} text={t(`nav.${page}`)}>
-            <a
-              href={`#/${page}`}
-              aria-current={active ? "page" : undefined}
-              className={cn(
-                "section-pill relative flex h-(--control-h) min-w-0 basis-7 items-center justify-center rounded-md",
-                active ? "grow bg-primary text-primary-foreground" : "grow-0 text-muted hover:bg-sunken hover:text-foreground",
-              )}
-            >
-              <span className="relative shrink-0">
-                <Icon aria-hidden className="size-4.5" />
-                {/* Pending approvals (design 4.1): a number on the icon; the name says it in words. */}
-                {badge && (
-                  <span
-                    aria-hidden
-                    className={cn(
-                      "tabular absolute -right-2 -top-2 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-xs leading-none",
-                      active ? "bg-primary-foreground text-primary" : "bg-primary text-primary-foreground",
+    <nav aria-label={t("nav.main")} data-region className="m-2 shrink-0 rounded-lg border border-border bg-surface p-1">
+      <ul className="flex gap-0.5">
+        {SECTIONS.map(({ page, icon: Icon }) => {
+          const active = page === current;
+          const badge = page === "chat" && pending > 0;
+          return (
+            <li key={page} className={cn("section-pill min-w-0 basis-7", active ? "grow" : "grow-0")}>
+              <Hint text={t(`nav.${page}`)}>
+                <a
+                  href={`#/${page}`}
+                  aria-current={active ? "page" : undefined}
+                  onClick={active ? undefined : onLeave}
+                  className={cn(
+                    "flex h-(--control-h) items-center justify-center rounded-md transition-colors",
+                    active ? "bg-primary text-primary-foreground" : "text-muted hover:bg-sunken hover:text-foreground",
+                  )}
+                >
+                  <span className="relative shrink-0">
+                    <Icon aria-hidden className="size-4.5" />
+                    {/* Pending approvals (design 4.1): a number on the icon; the name says it in words. */}
+                    {badge && (
+                      <span
+                        aria-hidden
+                        className={cn(
+                          "tabular absolute -right-2 -top-2 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-xs leading-none",
+                          active ? "bg-primary-foreground text-primary" : "bg-primary text-primary-foreground",
+                        )}
+                      >
+                        {pending}
+                      </span>
                     )}
-                  >
-                    {pending}
                   </span>
-                )}
-              </span>
-              <span aria-hidden={badge || undefined} className={cn("section-name truncate text-sm font-semibold", active ? "ml-1.5 max-w-28" : "max-w-0 opacity-0")}>
-                {t(`nav.${page}`)}
-              </span>
-              {badge && <span className="sr-only">{t("nav.chat.pending", { count: pending })}</span>}
-            </a>
-          </Hint>
-        );
-      })}
+                  <span
+                    aria-hidden={badge || undefined}
+                    className={cn("section-name truncate text-sm font-semibold", active ? "max-w-28" : "max-w-0 opacity-0", active && (badge ? "ml-3" : "ml-1.5"))}
+                  >
+                    {t(`nav.${page}`)}
+                  </span>
+                  {badge && <span className="sr-only">{t("nav.chat.pending", { count: pending })}</span>}
+                </a>
+              </Hint>
+            </li>
+          );
+        })}
+      </ul>
     </nav>
   );
 }

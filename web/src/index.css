@@ -285,10 +285,7 @@ body {
   --from: -72px;
 }
 .section-pill {
-  transition:
-    flex-grow 320ms var(--ease-out),
-    background-color var(--motion-base),
-    color var(--motion-base);
+  transition: flex-grow 320ms var(--ease-out);
 }
 .section-name {
   transition:

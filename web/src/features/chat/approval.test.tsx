@@ -211,6 +211,8 @@ describe("conversation with agents (design 5.10.1, 5.6.1, 5.0)", () => {
     expect(screen.getByText(/Resumo: o usuário pediu um plano de testes/)).toBeTruthy();
     await send(user, "Cheio #full");
     expect(await screen.findByText("Esta conversa está perto do limite do modelo e não há modelo utilitário para resumi-la.", undefined, { timeout: 4000 })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Escolher modelo utilitário" }));
+    expect(await screen.findByRole("heading", { name: "Modelo utilitário" })).toBeTruthy();
   });
 
   it("compaction that does not free space is an error with Nova conversa and Trocar modelo", async () => {
