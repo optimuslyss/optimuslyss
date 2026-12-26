@@ -77,7 +77,7 @@ export function BotEyes({ id, mood = "idle", small }: { id: string; mood?: Mood;
 /** How many `data-look` directions index.css has. */
 export const GLANCES = 6;
 
-/** With nobody at the app the eyes rest: WebKitGTK keeps about 1 MiB a minute while they move (SRS §12.2). */
+/** With nobody at the app the eyes rest: WebKitGTK keeps about 0.4 MiB a minute while they move, 1 MiB at three times this pace (SRS §12.2). */
 const REST_AFTER_MS = 60_000;
 const INPUT = ["pointermove", "pointerdown", "keydown", "wheel"] as const;
 
@@ -107,7 +107,7 @@ function wake() {
 function tick() {
   timer = undefined;
   if (Date.now() - lastInput > REST_AFTER_MS) return; // the next input wakes them
-  timer = setTimeout(tick, 700 + Math.random() * 1300);
+  timer = setTimeout(tick, 3000 + Math.random() * 3000); // about as often as a person blinks
   if (document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const all = document.querySelectorAll<SVGElement>(".bot-eyes:not([data-mood='asleep'])");
   const el = all[Math.floor(Math.random() * all.length)];
