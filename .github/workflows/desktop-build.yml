@@ -1,14 +1,26 @@
 # Spike S-02 / ADR-14: build the desktop installers and publish their sizes.
 # NSIS, .deb and .rpm must stay <= 30 MiB (SRS 12.2); the AppImage is only measured.
+#
+# Runs after a merge, not on every PR: it takes minutes and is not a required check. A PR runs it
+# only when it touches the packaging. For the installers of any other branch:
+#   gh workflow run "Desktop build" --ref <branch>
 name: Desktop build
 
 on:
   workflow_dispatch:
-  pull_request:
+  push:
+    branches: [main]
     paths:
       - apps/desktop/**
       - web/**
-      - crates/oly-api/**
+      - crates/**
+      - Cargo.toml
+      - Cargo.lock
+      - .github/workflows/desktop-build.yml
+  pull_request:
+    paths:
+      - apps/desktop/**
+      - Cargo.lock
       - .github/workflows/desktop-build.yml
 
 permissions:
@@ -43,7 +55,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (no release tags; toolchain via input)
         with:
           toolchain: stable
+      # Only main saves: a cache saved by a PR is no use to the next one, and 1.2 GB each filled the 10 GB limit.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev libayatana-appindicator3-dev patchelf
       - run: pnpm install --frozen-lockfile
