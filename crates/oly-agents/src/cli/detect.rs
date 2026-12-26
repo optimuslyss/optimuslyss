@@ -278,7 +278,7 @@ pub async fn probe(
 
 /// `claude auth status --json`: only `loggedIn` is read.
 pub fn claude_logged_in(r: &ShellResult) -> Option<bool> {
-    serde_json::from_str::<Value>(r.stdout.trim()).ok()?["loggedIn"].as_bool()
+    super::claude::parse_auth_status(r.stdout.trim())
 }
 
 /// `opencode auth list`: one line per provider and method, `stored` on the

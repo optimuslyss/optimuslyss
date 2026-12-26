@@ -41,6 +41,20 @@ pub(crate) struct Running {
 }
 
 impl Core {
+    /// The partial answer `chat.history` shows while a turn streams.
+    pub(crate) fn set_partial(&self, task_id: &str, text: &str, reasoning: &str) {
+        if let Some(r) = self
+            .turns
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(task_id)
+        {
+            let mut p = r.partial.lock().unwrap_or_else(|e| e.into_inner());
+            p.0 = text.to_owned();
+            p.1 = reasoning.to_owned();
+        }
+    }
+
     /// Cancels the running turns of these threads (archiving an agent).
     pub(crate) fn cancel_turns_of(&self, threads: &std::collections::HashSet<String>) {
         for r in self
@@ -131,6 +145,14 @@ impl Core {
         let text = self.redactor.redact(&text);
         let saved_text = text.clone();
         let p = self.provider(&model.provider_id).await?;
+        // A CLI runs only once it says it is logged in and its binary passed (HUB-03).
+        if p.kind == ProviderKind::Cli && p.status != ProviderStatus::Connected {
+            let code = p
+                .status_detail
+                .clone()
+                .unwrap_or_else(|| "cli_logged_out".into());
+            return Err(ApiError::new(&code));
+        }
         match p.status {
             ProviderStatus::Detected => return Err(ApiError::new("local_unconfirmed")),
             ProviderStatus::KeyLost => return Err(ApiError::new("key_lost")),
@@ -414,6 +436,9 @@ impl Core {
         let topic = format!("task.stream:{}", sent.task_id);
         let p = self.provider(&model.provider_id).await;
         let outcome = match &p {
+            Ok(p) if p.kind == ProviderKind::Cli => {
+                self.stream_cli_turn(p, &sent, &model, &token, &topic).await
+            }
             Ok(p) => {
                 self.stream_turn(p, &sent, &model, reasoning, &token, &topic)
                     .await
@@ -824,7 +849,7 @@ impl Core {
 
     /// Identity, confirmed instructions, core memories in the budget and up to
     /// three recalls for the user's text (plan §3.3).
-    async fn prompt_inputs(
+    pub(crate) async fn prompt_inputs(
         &self,
         agent: &agents::AgentRow,
         thread_id: &str,

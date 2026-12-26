@@ -1,7 +1,7 @@
 //! `threads` (conversations).
 
 use oly_domain::ModelRef;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use super::{Page, bad_cursor, from_json};
 
@@ -163,6 +163,26 @@ pub fn context_set(
     conn.execute(
         "UPDATE threads SET context = ?2 WHERE id = ?1",
         params![id, context.to_string()],
+    )?;
+    Ok(())
+}
+
+/// The CLI session that continues this conversation (M3): Claude's session,
+/// Codex's thread or an ACP session id.
+pub fn cli_session_get(conn: &Connection, id: &str) -> rusqlite::Result<Option<String>> {
+    conn.query_row(
+        "SELECT cli_session_ref FROM threads WHERE id = ?1",
+        [id],
+        |r| r.get(0),
+    )
+    .optional()
+    .map(Option::flatten)
+}
+
+pub fn cli_session_set(conn: &Connection, id: &str, session: Option<&str>) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE threads SET cli_session_ref = ?2 WHERE id = ?1",
+        params![id, session],
     )?;
     Ok(())
 }

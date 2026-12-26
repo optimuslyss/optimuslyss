@@ -181,7 +181,7 @@ fn folder_name(id: &str) -> String {
 }
 
 /// Private folder (0700), created with its parents.
-fn private_dir(path: &Path) -> std::io::Result<()> {
+pub(crate) fn private_dir(path: &Path) -> std::io::Result<()> {
     let mut b = std::fs::DirBuilder::new();
     b.recursive(true);
     #[cfg(unix)]

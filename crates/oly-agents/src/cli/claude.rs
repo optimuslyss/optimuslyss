@@ -3,7 +3,8 @@
 use super::{
     AgentEvent, CliError, Quota, Result, StopReason, Usage, required, str_at, text_at, u64_at,
 };
-use serde_json::Value;
+use serde_json::{Value, json};
+use std::ffi::OsString;
 
 /// Message kinds (`type`, or `type/subtype` for `system`) turned into events.
 pub const HANDLED: &[&str] = &[
@@ -126,5 +127,105 @@ fn tool_output(block: &Value) -> String {
         Value::String(s) => s.clone(),
         Value::Array(parts) => parts.iter().filter_map(|p| p["text"].as_str()).collect(),
         _ => String::new(),
+    }
+}
+
+/// Environment variable the bridge token travels in; the CLI expands it in the
+/// MCP configuration, so the token never shows in argv (m3-plano §5).
+pub const BRIDGE_TOKEN_ENV: &str = "OLY_BRIDGE_TOKEN";
+/// The bridge tool that answers Claude's permission prompts.
+pub const PERMISSION_TOOL: &str = "oly_permission";
+
+/// What one `claude -p` turn needs (m3-plano §6.2).
+#[derive(Debug, Clone, Default)]
+pub struct TurnArgs<'a> {
+    /// `AGENTS.md` and the core memories, as built by `context`.
+    pub system: &'a str,
+    pub model: Option<&'a str>,
+    /// The session to continue (`threads.cli_session_ref`).
+    pub resume: Option<&'a str>,
+    /// The app's MCP bridge (`http://127.0.0.1:<port>/mcp`).
+    pub bridge_url: Option<&'a str>,
+    /// Variables zeroed in `--settings` (catalog `env_denylist`): project
+    /// settings cannot point the CLI elsewhere (Q8, §8.3 rule 2).
+    pub env_zero: &'a [String],
+    /// The agent may not run commands: Claude's shell tools are removed.
+    pub no_shell: bool,
+}
+
+/// The arguments of one stream-json turn. The user's settings are left out
+/// (`--setting-sources project,local`, Q8) and only the bridge's MCP server is
+/// loaded (`--strict-mcp-config`).
+pub fn turn_args(a: &TurnArgs<'_>) -> Vec<OsString> {
+    let mut v: Vec<OsString> = [
+        "-p",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-partial-messages",
+        "--setting-sources",
+        "project,local",
+        "--strict-mcp-config",
+    ]
+    .into_iter()
+    .map(OsString::from)
+    .collect();
+    let env: serde_json::Map<String, Value> = a
+        .env_zero
+        .iter()
+        .map(|k| (k.clone(), Value::String(String::new())))
+        .collect();
+    // Every command asks, even the ones Claude deems read-only: the owner's
+    // policy decides (EST-04), not the CLI's own list.
+    v.push("--settings".into());
+    v.push(
+        json!({ "env": env, "permissions": { "ask": ["Bash"] } })
+            .to_string()
+            .into(),
+    );
+    if a.no_shell {
+        v.push("--disallowedTools".into());
+        v.push("Bash BashOutput KillShell".into());
+    }
+    if let Some(url) = a.bridge_url {
+        let mcp = json!({ "mcpServers": { crate::bridge::SERVER_NAME: {
+            "type": "http",
+            "url": url,
+            "headers": { "Authorization": format!("Bearer ${{{BRIDGE_TOKEN_ENV}}}") },
+        }}});
+        v.push("--mcp-config".into());
+        v.push(mcp.to_string().into());
+        v.push("--permission-prompt-tool".into());
+        v.push(format!("mcp__{}__{PERMISSION_TOOL}", crate::bridge::SERVER_NAME).into());
+    }
+    if !a.system.is_empty() {
+        v.push("--append-system-prompt".into());
+        v.push(a.system.into());
+    }
+    if let Some(id) = a.resume {
+        v.push("--resume".into());
+        v.push(id.into());
+    }
+    if let Some(m) = a.model {
+        v.push("--model".into());
+        v.push(m.into());
+    }
+    v
+}
+
+/// One user message on stdin (`--input-format stream-json`).
+pub fn user_line(text: &str) -> String {
+    json!({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": text}]}})
+        .to_string()
+}
+
+/// The answer to a permission prompt, as the tool result Claude expects.
+pub fn permission_answer(allow: bool, input: &Value, message: &str) -> String {
+    if allow {
+        json!({"behavior": "allow", "updatedInput": input}).to_string()
+    } else {
+        json!({"behavior": "deny", "message": message}).to_string()
     }
 }

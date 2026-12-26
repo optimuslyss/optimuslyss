@@ -680,6 +680,10 @@ export const ptBR = {
   "errors.cli_third_party_login": "O OpenCode guarda um login da Anthropic (claude.ai). Os termos da Anthropic não permitem usar a assinatura por outra ferramenta. Rode `opencode auth logout` e escolha a Anthropic para usar o OpenCode aqui.",
   "errors.terms_changed": "Os termos mudaram desde que você abriu esta tela. Veja de novo antes de conectar.",
   "errors.terms_blocked": "Os termos deste fornecedor não permitem este uso.",
+  "errors.cli_failed": "O CLI parou antes de terminar a resposta. Tente de novo; se continuar, veja se ele funciona num terminal.",
+  "errors.cli_stalled": "O CLI ficou 30 minutos sem responder e foi encerrado.",
+  "errors.cli_not_supported_yet": "Este CLI ainda não conversa pelo app. Por enquanto só o Claude Code.",
+  "errors.waiting_quota": "A cota da assinatura acabou. O app espera o horário de renovação e nunca troca de conta.",
 } as const;
 
 export type MessageKey = keyof typeof ptBR;
