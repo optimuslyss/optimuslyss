@@ -168,11 +168,23 @@ impl Core {
         let path = std::env::var_os("PATH");
         let args: &[&str] = match vendor {
             Vendor::ClaudeCode => &["auth", "status", "--json"],
-            Vendor::Opencode => &["auth", "list"],
+            Vendor::Opencode => detect::OPENCODE_LOGIN,
             Vendor::Antigravity => &["usage", "--json"],
             _ => return (CliAuthState::Unknown, false),
         };
-        let policy = detect::probe_policy(exe, path.as_deref(), &home, &profile, true);
+        let mut policy = detect::probe_policy(exe, path.as_deref(), &home, &profile, true);
+        let state = self.data_dir.join("cli").join("tmp").join(new_id("login"));
+        if crate::agents::private_dir(&state).is_err() {
+            return (CliAuthState::Unknown, false);
+        }
+        let _state = crate::cli_turn::RemoveDir(state.clone());
+        policy.read_write.push(state.clone());
+        if vendor == Vendor::Opencode {
+            policy.envs.push((
+                detect::STATE_ENV.into(),
+                state.to_string_lossy().into_owned(),
+            ));
+        }
         let r = match detect::probe(
             exe,
             args,

@@ -145,6 +145,10 @@ pub(crate) fn acp_call(tc: &Value) -> AcpAsk {
             "fs_search",
             json!({"query": s(&["pattern", "query", "Query"]), "path": path}),
         ),
+        "edit" if raw.get("oldString").is_some() => (
+            "fs_edit",
+            json!({"path": path, "old": s(&["oldString"]), "new": s(&["newString"])}),
+        ),
         "edit" => (
             "fs_write",
             json!({"path": path, "content": s(&["newText", "content", "new_string", "CodeContent"])}),
@@ -463,11 +467,17 @@ impl Core {
         ]);
         match p.vendor {
             Vendor::ClaudeCode => envs.push(("CLAUDE_CODE_TMPDIR".to_owned(), tmp_s)),
-            // Its `opencode.json` and `.opencode/` plugins run with no card.
-            Vendor::Opencode if session_folder.is_some() => {
-                envs.push(("OPENCODE_DISABLE_PROJECT_CONFIG".into(), "1".into()));
-            }
-            Vendor::Opencode | Vendor::Antigravity => {}
+            // The folder's `opencode.json` and `.opencode/` plugins run with no
+            // card, and could undo the rules below.
+            Vendor::Opencode => envs.extend([
+                ("OPENCODE_DISABLE_PROJECT_CONFIG".into(), "1".into()),
+                (
+                    "OPENCODE_CONFIG_CONTENT".into(),
+                    oly_agents::cli::acp::opencode_config(agent.exec_enabled),
+                ),
+                (detect::STATE_ENV.into(), tmp_s),
+            ]),
+            Vendor::Antigravity => {}
             _ => {
                 // The app's own CODEX_HOME (Q10): the owner's ~/.codex stays out.
                 let home = self.codex_home(&p.id)?;
@@ -697,9 +707,11 @@ impl Core {
             "url": t.bridge_url, "bearer_token_env_var": claude::BRIDGE_TOKEN_ENV}}});
         let thread = match resume {
             Some(id) => {
-                let r = rpc
-                    .call("thread/resume", json!({"threadId": id}), STALL, |_| {})
-                    .await;
+                // The same settings again: a resumed thread keeps none of them
+                // (approvals, sandbox, instructions, the bridge).
+                let mut again = params.clone();
+                again["threadId"] = json!(id);
+                let r = rpc.call("thread/resume", again, STALL, |_| {}).await;
                 match r {
                     Ok(Ok(_)) => Some(id),
                     // A thread Codex no longer has: start a new one.
@@ -974,11 +986,11 @@ impl Core {
                 .as_array()
                 .into_iter()
                 .flatten()
-                .find(|o| o["kind"].as_str().is_some_and(|k| k.starts_with(kind)))
+                .find(|o| o["kind"].as_str() == Some(kind))
                 .and_then(|o| o["optionId"].as_str())
                 .map(str::to_owned)
         };
-        let pick = |allow: bool| match option(if allow { "allow" } else { "reject" }) {
+        let pick = |allow: bool| match option(if allow { "allow_once" } else { "reject_once" }) {
             Some(id) => json!({"outcome": {"outcome": "selected", "optionId": id}}),
             None => json!({"outcome": {"outcome": "cancelled"}}),
         };
@@ -1140,7 +1152,7 @@ impl Core {
 }
 
 /// Removes a folder when dropped.
-struct RemoveDir(PathBuf);
+pub(crate) struct RemoveDir(pub(crate) PathBuf);
 
 impl Drop for RemoveDir {
     fn drop(&mut self) {
@@ -1208,6 +1220,19 @@ mod tests {
             panic!("asks")
         };
         assert_eq!(c.name, "fs_write");
+        // OpenCode 2.0.5 sends the replacement, and the card shows it.
+        let edit = json!({"toolCallId": "e2", "kind": "edit", "rawInput": {"path": "/w/a",
+            "filePath": "/w/a", "oldString": "um", "newString": "dois"}});
+        let AcpAsk::Ask(c) = acp_call(&edit) else {
+            panic!("asks")
+        };
+        assert_eq!(
+            (c.name.as_str(), c.input.unwrap()),
+            (
+                "fs_edit",
+                json!({"path": "/w/a", "old": "um", "new": "dois"})
+            )
+        );
         assert!(matches!(acp_call(&json!({"kind": "think"})), AcpAsk::Allow));
         assert!(
             matches!(

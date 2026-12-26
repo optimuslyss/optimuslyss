@@ -46,20 +46,20 @@ pub struct Profile {
     pub gaps: &'static [Gap],
 }
 
+/// Where OpenCode keeps its state: a private folder, never the owner's.
+pub const STATE_ENV: &str = "XDG_STATE_HOME";
+/// Its login check. `--standalone`: never through the owner's background service.
+pub const OPENCODE_LOGIN: &[&str] = &["auth", "list", "--standalone"];
+
 /// The profile of each CLI vendor; `None` for the API and local families.
 pub fn profile(vendor: Vendor) -> Option<Profile> {
     Some(match vendor {
         Vendor::ClaudeCode => Profile {
             config: &[".claude", ".claude.json"],
-            state: &[
-                ".claude/projects",
-                ".claude/shell-snapshots",
-                ".claude/session-env",
-                ".claude/sessions",
-                ".claude.json",
-                ".local/state/claude",
-                ".cache/claude",
-            ],
+            // Only the transcripts, for `--resume`. The rest it writes when it can
+            // (`shell-snapshots`, `~/.claude.json`) is run or obeyed by the owner's
+            // own sessions, outside the sandbox; it works without them.
+            state: &[".claude/projects"],
             system: &[],
             gaps: super::CLAUDE_GAPS,
         },
@@ -71,12 +71,17 @@ pub fn profile(vendor: Vendor) -> Option<Profile> {
             gaps: &[],
         },
         Vendor::Opencode => Profile {
-            config: &[".config/opencode"],
-            state: &[
-                ".local/share/opencode",
-                ".local/state/opencode",
+            // Not the folder: `service.json` in it, and `~/.local/state/opencode`,
+            // lead to the owner's background service, which runs commands outside
+            // the sandbox. The caller gives it a state folder of its own.
+            config: &[
+                ".config/opencode/opencode.json",
+                ".config/opencode/opencode.jsonc",
+                ".config/opencode/config.json",
                 ".cache/opencode",
             ],
+            // Its login lives in the database there, next to everything else.
+            state: &[".local/share/opencode"],
             system: &["/proc"],
             gaps: super::OPENCODE_GAPS,
         },
@@ -421,6 +426,31 @@ mod tests {
         }
     }
 
+    /// What the owner's own sessions run or connect to stays out of reach.
+    #[test]
+    fn no_profile_opens_a_way_out_of_the_sandbox() {
+        let open = |v| {
+            let p = profile(v).unwrap();
+            (p.config, p.state)
+        };
+        let (_, claude) = open(Vendor::ClaudeCode);
+        assert_eq!(claude, [".claude/projects"]);
+        let (config, state) = open(Vendor::Opencode);
+        for secret in [
+            ".config/opencode/service.json",
+            ".local/state/opencode/service.json",
+        ] {
+            assert!(
+                !config
+                    .iter()
+                    .chain(state)
+                    .any(|p| Path::new(secret).starts_with(p)),
+                "{secret}"
+            );
+        }
+        assert!(!state.contains(&".cache/opencode"), "it holds code");
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_home_behind_a_link_is_still_the_home() {
@@ -500,7 +530,7 @@ mod tests {
                 "claude",
                 &["auth", "status", "--json"][..],
             ),
-            (Vendor::Opencode, "opencode", &["auth", "list"][..]),
+            (Vendor::Opencode, "opencode", OPENCODE_LOGIN),
             (Vendor::Antigravity, "agy", &["usage", "--json"][..]),
             (Vendor::Codex, "codex", &[][..]),
         ] {
@@ -517,7 +547,11 @@ mod tests {
             let logged = if login.is_empty() {
                 None
             } else {
-                let pol = probe_policy(&found, path.as_deref(), &home, &prof, true);
+                let mut pol = probe_policy(&found, path.as_deref(), &home, &prof, true);
+                let state = tempfile_dir();
+                pol.read_write.push(state.clone());
+                pol.envs
+                    .push((STATE_ENV.into(), state.to_string_lossy().into()));
                 let r = probe(&found, login, &cwd, &pol, LOGIN_TIMEOUT)
                     .await
                     .unwrap();

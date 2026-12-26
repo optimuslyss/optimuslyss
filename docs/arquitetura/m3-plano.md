@@ -172,7 +172,7 @@ pub async fn run_cli_turn(adapter: &dyn CliAdapter, session: &mut CliSession, in
 |---|---|---|---|
 | Claude | `claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --setting-sources project,local --settings <json com env zerado> --strict-mcp-config --mcp-config <ponte> --permission-prompt-tool mcp__oly__oly_permission --append-system-prompt <instruções> [--resume <id>] [--model <id>]` | pedido do CLI → `oly_permission` → política do M2 | `rate_limit_event` |
 | Codex | `codex app-server`, `CODEX_HOME=<estado>/cli/codex/<provider_id>`; `thread/start {cwd, sandbox, approvalPolicy, config: {mcp_servers.oly}}` | pedidos `item/*/requestApproval` → política do M2; aprovação automática só com Landlock `Full` (S-03) | `account/rateLimits/*` |
-| OpenCode | `opencode acp`; `session/new {cwd, mcpServers: [ponte]}` | `session/request_permission` → política do M2 | não informa |
+| OpenCode | `opencode acp`; `session/new {cwd, mcpServers: [ponte]}`; regras de permissão do app em `OPENCODE_CONFIG_CONTENT`, sem a configuração da pasta e com pasta de estado própria | `session/request_permission` → política do M2 | não informa |
 | agy | `agy acp --disable-telemetry`, sem `/dev/pts` (Q9) | idem | `agy usage --json` |
 
 - **Claude, o que a fatia (b) mostrou na máquina:**
@@ -199,7 +199,7 @@ pub async fn run_cli_turn(adapter: &dyn CliAdapter, session: &mut CliSession, in
 
 | Item | Claude | Codex | OpenCode | agy |
 |---|---|---|---|---|
-| leitura e escrita | pastas liberadas do agente (ou do projeto), `run/<task_id>/`, `~/.claude` | idem, `CODEX_HOME` do app | idem, `~/.local/share/opencode`, `~/.config/opencode` | idem, pasta de estado do `agy` |
+| leitura e escrita | pastas liberadas do agente (ou do projeto), `run/<task_id>/`, `~/.claude/projects` | idem, `CODEX_HOME` do app | idem, `~/.local/share/opencode` | idem, pasta de estado do `agy` |
 | leitura e execução | pastas do sistema, do `PATH` resolvido e a instalação do CLI | idem | idem | idem |
 | rede | TCP 443 e a porta da ponte em `127.0.0.1` | idem | idem | idem |
 | filtro (D-6) | kernel < 7.1: `deny_unix` + `deny_io_uring` | idem | idem | idem |
@@ -279,7 +279,7 @@ Continua a numeração do `ameacas-m2.md`, que vai até a A-23.
 | A-25 | Variável de credencial vaza para outro filho | Ambiente limpo; `env_allow` só no filho do CLI dono; teste: o `shell_run` e o MCP stdio não veem `CLAUDE_CODE_OAUTH_TOKEN` mesmo com ela no ambiente do app |
 | A-26 | CLI modificado ou destino trocado | SHA-256 e `blocked_versions` no portão; `env_denylist` removida; `--settings` com `env` zerado no Claude (Q8); `--strict-mcp-config` |
 | A-27 | Outro processo local usa a ponte | A-18: loopback literal, token por sessão em tempo constante, `Host` exato, `Origin` recusado, token só por variável de ambiente, expira com a tarefa |
-| A-28 | Injeção de prompt atravessa a equipe | Resultado de filha envelopado como não confiável e com origem; resultado de CLI sempre contaminado (§6.1); o coordenador contaminado continua sob as regras de risco do M2 |
+| A-28 | Injeção de prompt atravessa a equipe | Resultado de filha envelopado como não confiável e com origem; a tarefa delegada por um coordenador contaminado começa contaminada; resultado de CLI sempre contaminado (§6.1); o coordenador contaminado continua sob as regras de risco do M2 |
 | A-29 | Laço de delegação ou explosão de custo | Freios do §9.2; semáforo; auditoria de cada delegação |
 | A-30 | Quem não é o dono aciona uma assinatura | `principal` herdado da raiz e conferido no portão (regra 3); a ponte carrega o `principal` do token, não um parâmetro do CLI |
 | A-31 | Dados pessoais do `auth status` vazam | O núcleo lê só o booleano e a cota; o resto não vai para log, evento ou auditoria |
