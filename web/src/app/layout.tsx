@@ -64,8 +64,12 @@ export function ListLayout({ list, listTitle, children }: { list: ReactNode; lis
   // Once in, the list stays put: the column coming back from a drawer is not a change of section.
   const [side, setSide] = useState(from);
   const [open, setOpen] = useState(false);
+  // On capture: closing takes the link away before its own onClick would run.
   const closeOnPick = (e: React.MouseEvent) => {
-    if ((e.target as Element).closest("a[href^='#'], [data-close-list]")) setOpen(false);
+    const picked = (e.target as Element).closest("a[href^='#'], [data-close-list]");
+    if (!picked) return;
+    leftRef.current = picked.matches("[data-section]:not([aria-current])");
+    setOpen(false);
   };
   return (
     <DrawerCtx.Provider value={wide ? undefined : () => setOpen(true)}>
@@ -81,7 +85,7 @@ export function ListLayout({ list, listTitle, children }: { list: ReactNode; lis
         <Sheet open={open} onOpenChange={setOpen} title={listTitle}>
           <div className="flex min-h-0 flex-1 flex-col" onClickCapture={closeOnPick}>
             {list}
-            <SectionNav onLeave={() => (leftRef.current = true)} />
+            <SectionNav />
           </div>
         </Sheet>
       )}

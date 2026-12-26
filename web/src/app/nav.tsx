@@ -25,7 +25,7 @@ export function sideOf(from: Page, to: Page): "left" | "right" {
  * The app's sections, under the list (design M3 5.1): icons, and the open one grows to show its name.
  * The name is in every link, only out of sight in the others (no aria-label to disagree with it, WCAG 2.5.3).
  */
-export function SectionNav({ onLeave }: { onLeave?: () => void }) {
+export function SectionNav() {
   const t = useT();
   const { page: current } = useRoute();
   const pending = useCore().pending.length;
@@ -41,7 +41,7 @@ export function SectionNav({ onLeave }: { onLeave?: () => void }) {
                 <a
                   href={`#/${page}`}
                   aria-current={active ? "page" : undefined}
-                  onClick={active ? undefined : onLeave}
+                  data-section
                   className={cn(
                     "flex h-(--control-h) items-center justify-center rounded-md transition-colors",
                     active ? "bg-primary text-primary-foreground" : "text-muted hover:bg-sunken hover:text-foreground",
