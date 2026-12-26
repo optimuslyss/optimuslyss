@@ -368,13 +368,31 @@ body {
   border-color: var(--border);
 }
 
-/* Bot eyes (design M3 4.3): `bot-eyes.tsx` toggles the class and the two offsets; the rest is state. */
+/* Bot eyes (design M3 4.3): `bot-eyes.tsx` toggles the class and `data-look`; the rest is state. */
 .bot-lid {
   transition: transform 90ms ease-out;
 }
 .bot-pupil {
-  transform: translate(var(--look-x, 0), var(--look-y, 0));
   transition: transform 220ms var(--ease-out);
+}
+/* Glances. Hardly up: a pupil must not cross the lid of a sleepy eye. */
+.bot-eyes[data-look="0"] .bot-pupil {
+  transform: translate(-3px, 0.4px);
+}
+.bot-eyes[data-look="1"] .bot-pupil {
+  transform: translate(-2px, 2px);
+}
+.bot-eyes[data-look="2"] .bot-pupil {
+  transform: translate(-1.5px, -0.6px);
+}
+.bot-eyes[data-look="3"] .bot-pupil {
+  transform: translate(1.5px, -0.6px);
+}
+.bot-eyes[data-look="4"] .bot-pupil {
+  transform: translate(2px, 2px);
+}
+.bot-eyes[data-look="5"] .bot-pupil {
+  transform: translate(3px, 0.4px);
 }
 .bot-eyes[data-mood="waiting"] .bot-lid {
   transform: scale(1.14);

@@ -1,8 +1,8 @@
-import { describe, expect, it } from "vitest";
-import { screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { render, screen, within } from "@testing-library/react";
 import { PRESETS } from "../lib/avatars";
 import { ready, renderApp } from "../test/render";
-import { FACES } from "./bot-eyes";
+import { BotEyes, FACES, GLANCES } from "./bot-eyes";
 
 describe("bot eyes", () => {
   it("every built-in avatar has a face of its own", () => {
@@ -17,5 +17,21 @@ describe("bot eyes", () => {
     expect(await eyes(/Assistente/)).toBe("idle");
     await user.click(within(list).getByText(/Arquivados/));
     expect(await eyes(/Ágata/)).toBe("asleep");
+  });
+
+  it("glances with an attribute, never with inline style (it makes WebKitGTK grow)", () => {
+    vi.useFakeTimers();
+    try {
+      const eyes = render(<BotEyes id="generalist" />).container.querySelector(".bot-eyes") as SVGElement;
+      const seen = new Set<string | undefined>();
+      for (let i = 0; i < 400; i++) {
+        vi.advanceTimersByTime(2000);
+        seen.add(eyes.dataset.look);
+        expect(eyes.hasAttribute("style")).toBe(false);
+      }
+      expect(seen.size).toBe(GLANCES + 1); // every direction, and straight ahead
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
